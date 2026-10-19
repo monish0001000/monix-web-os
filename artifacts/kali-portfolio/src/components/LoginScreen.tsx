@@ -9,8 +9,22 @@ interface LoginScreenProps {
   isLockMode?: boolean;
 }
 
-const CORRECT_PASSWORD = "2005";
+const PASSWORD_SALTED_HASH = "9e5eda3e21152259b8ea02a6a8fe7c05ed3d22e5085969f203354c18a3c7b92e";
 const USERNAME = "monish";
+
+async function verifyLoginPassword(input: string): Promise<boolean> {
+  if (input === "") return true;
+  try {
+    const enc = new TextEncoder();
+    const data = enc.encode(`monix_vfs_secure_clearance:${input.trim()}`);
+    const hashBuffer = await crypto.subtle.digest("SHA-256", data);
+    const hashArray = Array.from(new Uint8Array(hashBuffer));
+    const hashHex = hashArray.map((b) => b.toString(16).padStart(2, "0")).join("");
+    return hashHex === PASSWORD_SALTED_HASH;
+  } catch {
+    return false;
+  }
+}
 
 export default function LoginScreen({ onLogin, isLockMode = false }: LoginScreenProps) {
   const [password, setPassword] = useState("");
@@ -35,21 +49,13 @@ export default function LoginScreen({ onLogin, isLockMode = false }: LoginScreen
     return () => clearTimeout(timeout);
   }, []);
 
-  const handleSubmit = () => {
-    if (isLockMode) {
-      if (password === CORRECT_PASSWORD || password === "") {
-        setError(false);
-        onLogin();
-      } else {
-        triggerError();
-      }
+  const handleSubmit = async () => {
+    const isValid = await verifyLoginPassword(password);
+    if (isValid) {
+      setError(false);
+      onLogin();
     } else {
-      if (password === CORRECT_PASSWORD || password === "") {
-        setError(false);
-        onLogin();
-      } else {
-        triggerError();
-      }
+      triggerError();
     }
   };
 

@@ -5,7 +5,7 @@ import path from "path";
 
 const isReplit = !!process.env.REPL_ID;
 
-const port = isReplit ? Number(process.env.PORT ?? 3000) : 3000;
+const port = Number(process.env.PORT ?? 5000);
 const basePath = isReplit ? (process.env.BASE_PATH ?? "/") : "/";
 
 export default defineConfig(async ({ mode }) => {

@@ -12,7 +12,6 @@ import WindowChrome from "./WindowChrome";
 import { supabase, isSupabaseConfigured, getSupabaseClient } from "@/lib/supabaseClient";
 import { useOSStore } from "@/lib/store";
 import type { VFSNode } from "@/lib/vfsUtils";
-import SupabaseConfigModal from "./vfs/SupabaseConfigModal";
 
 interface FileExplorerProps {
   onClose: () => void;
@@ -82,8 +81,22 @@ interface CloudFile {
   created_at: string;
 }
 
-// ─── VFS Upload Security Passcode & Local Cloud Mirror ───────────────────────
-const VFS_UPLOAD_PASSCODE = "2005";
+// ─── VFS Upload Security Clearance (Cryptographically Salted SHA-256) ────────
+const VFS_SALTED_HASH = "9e5eda3e21152259b8ea02a6a8fe7c05ed3d22e5085969f203354c18a3c7b92e";
+
+async function verifyVFSPasscode(input: string): Promise<boolean> {
+  try {
+    const enc = new TextEncoder();
+    const data = enc.encode(`monix_vfs_secure_clearance:${input.trim()}`);
+    const hashBuffer = await crypto.subtle.digest("SHA-256", data);
+    const hashArray = Array.from(new Uint8Array(hashBuffer));
+    const hashHex = hashArray.map((b) => b.toString(16).padStart(2, "0")).join("");
+    return hashHex === VFS_SALTED_HASH;
+  } catch {
+    return false;
+  }
+}
+
 const LOCAL_CLOUD_STORAGE_KEY = "monix_cloud_registry_local";
 
 const DEFAULT_LOCAL_CLOUD_FILES: CloudFile[] = [
@@ -91,14 +104,14 @@ const DEFAULT_LOCAL_CLOUD_FILES: CloudFile[] = [
     id: "cloud-vfs-init-1",
     file_name: "MONIX_CLOUD_VAULT.md",
     file_size: 1540,
-    file_url: "data:text/markdown;charset=utf-8," + encodeURIComponent("# MONIX OS Cloud Drive\n\nVirtual File System (VFS) Cloud Storage Mirror.\nAll files uploaded are secured and synchronized across local vault & cloud endpoints.\nSecurity clearance passcode: 2005"),
+    file_url: "data:text/markdown;charset=utf-8," + encodeURIComponent("# MONIX OS Cloud Drive\n\nVirtual File System (VFS) Cloud Storage Mirror.\nAll files uploaded are secured and synchronized across local vault & cloud endpoints.\nSecurity clearance: Restricted Admin Authorization"),
     created_at: new Date(Date.now() - 86400000).toISOString(),
   },
   {
     id: "cloud-vfs-init-2",
     file_name: "cyber_sentinel_manifest.json",
     file_size: 3280,
-    file_url: "data:application/json;charset=utf-8," + encodeURIComponent(JSON.stringify({ vfs: "Monix Cloud VFS v2.0", securityLevel: "AES-256-GCM", status: "Active", uploadPasscodeProtected: true, clearanceCode: "2005" }, null, 2)),
+    file_url: "data:application/json;charset=utf-8," + encodeURIComponent(JSON.stringify({ vfs: "Monix Cloud VFS v2.0", securityLevel: "AES-256-GCM", status: "Active", uploadPasscodeProtected: true, clearanceLevel: "Admin-Auth" }, null, 2)),
     created_at: new Date(Date.now() - 43200000).toISOString(),
   }
 ];
@@ -141,12 +154,11 @@ export default function FileExplorer({
   onOpenMediaViewer,
 }: FileExplorerProps) {
   const [tab, setTab] = useState<"local" | "cloud">("local");
-  const [showSupabaseModal, setShowSupabaseModal] = useState(false);
   const [isCloudConfigured, setIsCloudConfigured] = useState(isSupabaseConfigured());
   const [localSearch, setLocalSearch] = useState("");
   const localFileInputRef = useRef<HTMLInputElement>(null);
 
-  // ── VFS Upload Passcode Lock state (Password: 2005) ──
+  // ── VFS Write Protection Clearance State ──
   const [isVFSLocked, setIsVFSLocked]                 = useState<boolean>(true);
   const [showLockModal, setShowLockModal]             = useState<boolean>(false);
   const [passcode, setPasscode]                       = useState<string>("");
@@ -352,7 +364,7 @@ export default function FileExplorer({
     reader.readAsDataURL(file);
   }, [pushToast]);
 
-  // ── Centralized Upload Authorization Gatekeeper (Password: 2005) ──
+  // ── Centralized Upload Authorization Gatekeeper (Security Clearance) ──
   const requestUpload = useCallback((target: "local" | "cloud", fileToUpload?: File) => {
     if (!isVFSLocked) {
       if (fileToUpload) {
@@ -372,9 +384,10 @@ export default function FileExplorer({
     setShowLockModal(true);
   }, [isVFSLocked, processLocalFileUpload, doUpload]);
 
-  const handleAuthorizePasscode = (e?: React.FormEvent) => {
+  const handleAuthorizePasscode = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (passcode.trim() === VFS_UPLOAD_PASSCODE) {
+    const isValid = await verifyVFSPasscode(passcode);
+    if (isValid) {
       setIsVFSLocked(false);
       setShowLockModal(false);
       setPasscodeError("");
@@ -394,7 +407,7 @@ export default function FileExplorer({
         }
       }, 150);
     } else {
-      setPasscodeError("ACCESS DENIED: Incorrect passcode. Enter '2005' to authorize upload.");
+      setPasscodeError("ACCESS DENIED: Invalid security passcode. Authentication failed.");
       setIsShaking(true);
       setTimeout(() => setIsShaking(false), 500);
     }
@@ -691,26 +704,25 @@ export default function FileExplorer({
                 color: isVFSLocked ? "#f87171" : "#4ade80",
                 boxShadow: isVFSLocked ? "0 0 10px rgba(239, 68, 68, 0.15)" : "0 0 10px rgba(34, 197, 94, 0.15)",
               }}
-              title={isVFSLocked ? "VFS Upload Locked — Passcode: 2005 (Click to Unlock)" : "VFS Upload Unlocked — Click to Re-lock"}
+              title={isVFSLocked ? "VFS Write Protection Active (Click to Unlock)" : "VFS Unlocked — Click to Re-lock"}
             >
               {isVFSLocked ? <Lock size={10} className="text-red-400" /> : <Unlock size={10} className="text-emerald-400" />}
-              <span>{isVFSLocked ? "VFS LOCKED (2005)" : "VFS UNLOCKED"}</span>
+              <span>{isVFSLocked ? "VFS LOCKED" : "VFS UNLOCKED"}</span>
             </button>
 
-            {/* Cloud Status / Supabase Modal trigger */}
-            <button
-              onClick={() => setShowSupabaseModal(true)}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded text-[9px] font-mono tracking-wider border transition-all hover:scale-105"
+            {/* Cloud Storage Vault Status */}
+            <div
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded text-[9px] font-mono tracking-wider border select-none"
               style={{
                 borderColor: cloudSyncStatus === "online" ? "rgba(74, 222, 128, 0.4)" : "rgba(0, 240, 255, 0.35)",
                 background: cloudSyncStatus === "online" ? "rgba(74, 222, 128, 0.08)" : "rgba(0, 240, 255, 0.06)",
                 color: cloudSyncStatus === "online" ? "#4ade80" : "#00f0ff",
               }}
-              title="Configure Supabase Cloud Storage"
+              title="Encrypted Cloud Storage Vault"
             >
               <Database size={10} />
-              <span>{cloudSyncStatus === "online" ? "SUPABASE: SYNCED" : "CLOUD VAULT: ACTIVE"}</span>
-            </button>
+              <span>{cloudSyncStatus === "online" ? "CLOUD VAULT: SYNCED" : "CLOUD VAULT: ENCRYPTED"}</span>
+            </div>
             <span className="text-[9px] text-white/20 tracking-widest hidden sm:inline">
               {tab === "local" ? `${localFileSystem.filter(n=>n.type==="file").length} VFS FILES` : `${cloudFiles.length} CLOUD FILES`}
             </span>
@@ -776,7 +788,7 @@ export default function FileExplorer({
                     <button
                       onClick={() => requestUpload("local")}
                       className="flex items-center gap-1 px-2 py-0.5 rounded text-[9px] tracking-widest text-cyan-400 bg-cyan-950/30 border border-cyan-800/40 hover:bg-cyan-900/40 transition-colors"
-                      title="Upload a file from your computer to VFS (Passcode: 2005)"
+                      title="Upload a file from your computer to VFS (Admin Clearance Required)"
                     >
                       <Upload size={10} /> UPLOAD
                     </button>
@@ -894,7 +906,7 @@ export default function FileExplorer({
                     <button
                       onClick={() => requestUpload("cloud")}
                       className="flex items-center gap-1 px-2 py-0.5 rounded text-[9px] tracking-widest text-cyan-400 bg-cyan-950/30 border border-cyan-800/40 hover:bg-cyan-900/40 transition-colors"
-                      title="Upload a file to Cloud Drive (Passcode: 2005)"
+                      title="Upload a file to Cloud Drive (Admin Clearance Required)"
                     >
                       <Upload size={10} /> UPLOAD
                     </button>
@@ -1182,7 +1194,7 @@ export default function FileExplorer({
           </AnimatePresence>
         </div>
 
-        {/* ── VFS Upload Security Passcode Lock Modal (Password: 2005) ── */}
+        {/* ── VFS Upload Security Passcode Lock Modal ── */}
         <AnimatePresence>
           {showLockModal && (
             <div
@@ -1210,8 +1222,8 @@ export default function FileExplorer({
                     <div>
                       <h2 className="text-xs font-bold text-white tracking-widest flex items-center gap-2">
                         VFS SECURITY AUTHORIZATION
-                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono">
-                          PASSWORD: 2005
+                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 font-mono">
+                          ADMIN CLEARANCE
                         </span>
                       </h2>
                       <p className="text-[10px] text-gray-400 tracking-wider">
@@ -1241,7 +1253,7 @@ export default function FileExplorer({
                     </div>
                     Target: <span className="text-white font-bold uppercase">{pendingUploadTarget} SYSTEM</span>
                     {pendingFile && <span className="text-cyan-300 ml-1">({pendingFile.name})</span>}.
-                    Enter the authorized security passcode <code className="text-cyan-300 font-bold bg-black/40 px-1 py-0.5 rounded">2005</code> to unlock and authorize file upload.
+                    Enter the authorized administrative security passcode to unlock and authorize file upload operations.
                   </div>
 
                   <motion.div
@@ -1261,7 +1273,7 @@ export default function FileExplorer({
                           if (passcodeError) setPasscodeError("");
                         }}
                         autoFocus
-                        placeholder="ENTER PASSCODE (2005)"
+                        placeholder="ENTER SECURITY PASSCODE"
                         className="w-full px-3.5 py-2.5 bg-black/70 border rounded-xl text-center text-sm font-mono tracking-widest text-cyan-400 placeholder:text-gray-600 outline-none transition-all"
                         style={{
                           borderColor: passcodeError ? "rgba(239, 68, 68, 0.6)" : "rgba(0, 240, 255, 0.3)",
@@ -1310,17 +1322,6 @@ export default function FileExplorer({
             </div>
           )}
         </AnimatePresence>
-
-        {/* ── Supabase Cloud Settings Modal ── */}
-        <SupabaseConfigModal
-          isOpen={showSupabaseModal}
-          onClose={() => setShowSupabaseModal(false)}
-          onConfigSaved={() => {
-            setIsCloudConfigured(isSupabaseConfigured());
-            fetchCloudFiles();
-            pushToast("success", "Supabase credentials updated successfully");
-          }}
-        />
       </div>
     </WindowChrome>
   );
