@@ -1,7 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import bootVideo from "@assets/boot_1775198015682.mp4";
-import { Volume2, VolumeX } from "lucide-react";
 
 interface BootScreenProps {
   onComplete: () => void;
@@ -9,7 +8,6 @@ interface BootScreenProps {
 
 export default function BootScreen({ onComplete }: BootScreenProps) {
   const [hasInteracted, setHasInteracted] = useState(false);
-  const [isMuted, setIsMuted] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
   const startBootWithAudio = () => {
@@ -22,24 +20,12 @@ export default function BootScreen({ onComplete }: BootScreenProps) {
       if (promise !== undefined) {
         promise.catch((err) => {
           console.warn("[BootScreen] Autoplay with sound restricted, attempting unmuted retry:", err);
-          // If browser policy blocked unmuted, retry muted then prompt user
           if (videoRef.current) {
             videoRef.current.muted = true;
-            setIsMuted(true);
             videoRef.current.play().catch(() => onComplete());
           }
         });
       }
-    }
-  };
-
-  const toggleMute = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (videoRef.current) {
-      const nextMuted = !videoRef.current.muted;
-      videoRef.current.muted = nextMuted;
-      videoRef.current.volume = 1.0;
-      setIsMuted(nextMuted);
     }
   };
 
@@ -75,35 +61,19 @@ export default function BootScreen({ onComplete }: BootScreenProps) {
         }`}
       />
 
-      {/* Grub Loader Overlay (visible before interaction) */}
+      {/* Grub Loader Overlay (Clean image only — no text overlays) */}
       <AnimatePresence>
         {!hasInteracted && (
           <motion.div
             initial={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.25 }}
-            className="absolute inset-0 w-full h-full bg-black bg-cover bg-center bg-no-repeat cursor-pointer flex flex-col justify-end p-8"
+            className="absolute inset-0 w-full h-full bg-black bg-cover bg-center bg-no-repeat cursor-pointer"
             style={{ backgroundImage: "url('/grub_loader.svg')" }}
             onClick={startBootWithAudio}
-          >
-            <div className="mx-auto mb-6 px-4 py-2 rounded-full bg-black/60 border border-cyan-500/40 backdrop-blur-md flex items-center gap-2 text-cyan-300 text-xs font-mono tracking-widest shadow-[0_0_20px_rgba(0,240,255,0.3)] animate-pulse">
-              <Volume2 size={14} className="text-cyan-400" />
-              <span>CLICK ANYWHERE OR PRESS ENTER TO BOOT MONIX OS (AUDIO ENABLED)</span>
-            </div>
-          </motion.div>
+          />
         )}
       </AnimatePresence>
-
-      {/* Audio toggle overlay during playback */}
-      {hasInteracted && (
-        <button
-          onClick={toggleMute}
-          className="absolute top-6 right-6 p-2.5 rounded-full bg-black/50 hover:bg-black/80 border border-white/20 text-white/80 hover:text-white transition-all backdrop-blur-md z-10"
-          title={isMuted ? "Unmute Audio" : "Mute Audio"}
-        >
-          {isMuted ? <VolumeX size={16} className="text-red-400" /> : <Volume2 size={16} className="text-cyan-400" />}
-        </button>
-      )}
     </motion.div>
   );
 }
