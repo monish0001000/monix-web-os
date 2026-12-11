@@ -169,7 +169,10 @@ service cloud.firestore {
              request.auth.uid == resource.data.userBId));
 
       allow list: if isSignedIn() &&
-        (request.auth.uid == resource.data.userAId || request.auth.uid == resource.data.userBId);
+        (request.auth.uid == resource.data.userAId ||
+         request.auth.uid == resource.data.userBId ||
+         request.auth.uid == resource.data.requesterId ||
+         request.auth.uid == resource.data.addresseeId);
 
       allow create: if isSignedIn() &&
         request.resource.data.requesterId == request.auth.uid &&

@@ -73,7 +73,7 @@ export default function ChessHomeDashboard({
 
   // Social state
   const friendService = useMemo(() => getChessFriendService(), [authState]);
-  const presenceService = useMemo(() => getChessPresenceService(), []);
+  const presenceService = useMemo(() => getChessPresenceService(), [authState]);
   const [friends, setFriends] = useState<FriendPresence[]>([]);
   const [incomingRequests, setIncomingRequests] = useState<FriendRequestItem[]>([]);
   const [outgoingRequests, setOutgoingRequests] = useState<FriendRequestItem[]>([]);

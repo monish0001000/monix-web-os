@@ -166,7 +166,15 @@ export function applyOptimisticMove(
 }
 
 export class ChessMultiplayerService {
-  constructor(private storage: ChessStorageAdapter = getChessStorageAdapter()) {}
+  private storageOverride?: ChessStorageAdapter;
+
+  constructor(storage?: ChessStorageAdapter) {
+    this.storageOverride = storage;
+  }
+
+  private get storage(): ChessStorageAdapter {
+    return this.storageOverride ?? getChessStorageAdapter();
+  }
 
   /**
    * Authoritatively submits a chess move within an atomic storage transaction.

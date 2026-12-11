@@ -24,8 +24,8 @@ export interface ChessPresenceService {
 }
 
 export class SocialBridgePresenceService implements ChessPresenceService {
-  private friendService: ChessFriendService;
-  private presenceEngine: ChessPresenceEngine;
+  private friendServiceOverride?: ChessFriendService;
+  private presenceEngineOverride?: ChessPresenceEngine;
   private myUserId: string;
   private virtualFriends: FriendPresence[] = [];
 
@@ -39,13 +39,21 @@ export class SocialBridgePresenceService implements ChessPresenceService {
       (typeof localStorage !== "undefined"
         ? localStorage.getItem("monix_id") || "local_player"
         : "local_player");
-    this.friendService = friendService || getChessFriendService();
-    this.presenceEngine = presenceEngine || getChessPresenceEngine();
+    this.friendServiceOverride = friendService;
+    this.presenceEngineOverride = presenceEngine;
 
     // Start personal presence if real user
     if (this.myUserId && this.myUserId !== "local_player") {
       void this.presenceEngine.start(this.myUserId);
     }
+  }
+
+  private get friendService(): ChessFriendService {
+    return this.friendServiceOverride ?? getChessFriendService();
+  }
+
+  private get presenceEngine(): ChessPresenceEngine {
+    return this.presenceEngineOverride ?? getChessPresenceEngine();
   }
 
   setActiveUser(uid: string | null): void {
