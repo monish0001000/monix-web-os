@@ -147,8 +147,6 @@ export function BrowserContent({
   const [forceDirectIframe, setForceDirectIframe] = useState(false);
   const [iframeLoading, setIframeLoading] = useState(true);
   const [apiAvailable, setApiAvailable] = useState<boolean | null>(null);
-  const [dismissedFrameBanner, setDismissedFrameBanner] = useState(false);
-  const [copiedUrl, setCopiedUrl] = useState(false);
 
   // New tab shortcuts
   const [showAddShortcut, setShowAddShortcut] = useState(false);
@@ -231,7 +229,6 @@ export function BrowserContent({
     setIframeError(false);
     setFrameBlockedReason(null);
     setForceDirectIframe(false);
-    setDismissedFrameBanner(false);
     if (!tab.url || tab.url.startsWith('chrome://')) {
       setIframeLoading(false);
       onLoadCompleteRef.current?.(tab.id);
@@ -1840,69 +1837,6 @@ export function BrowserContent({
       {iframeLoading && (
         <div className="absolute top-0 left-0 right-0 h-[3px] z-30 overflow-hidden bg-blue-100 pointer-events-none">
           <div className="h-full bg-blue-600 animate-pulse w-full" />
-        </div>
-      )}
-
-      {/* Honest X-Frame-Options / CSP fallback notice bar when in direct mode */}
-      {!useProxyBridge && !dismissedFrameBanner && (
-        <div
-          className={cn(
-            'flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 border-b text-[11px] shrink-0',
-            isDark
-              ? 'bg-[#292a2d] border-[#3c4043] text-gray-200'
-              : 'bg-amber-50/90 border-amber-200 text-amber-950'
-          )}
-        >
-          <div className="flex items-center gap-2 min-w-0">
-            <ShieldCheck className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-            <span className="truncate">
-              If this page appears blank or refused to connect (due to{' '}
-              <code className="font-mono">X-Frame-Options</code> /{' '}
-              <code className="font-mono">CSP</code>), open it directly in a new tab.
-            </span>
-          </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setIframeError(true)}
-              className={cn(
-                'px-2.5 py-1 rounded-md border font-medium cursor-pointer',
-                isDark ? 'border-white/15 hover:bg-white/10' : 'border-amber-300 hover:bg-amber-100'
-              )}
-            >
-              Page Blank?
-            </button>
-            <button
-              type="button"
-              onClick={() => window.open(tab.url, '_blank', 'noopener,noreferrer')}
-              className="px-2.5 py-1 rounded-md bg-blue-600 hover:bg-blue-700 text-white font-medium inline-flex items-center gap-1 cursor-pointer"
-            >
-              <ExternalLink className="w-3 h-3" /> Open in New Tab
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                navigator.clipboard.writeText(tab.url);
-                setCopiedUrl(true);
-                setTimeout(() => setCopiedUrl(false), 1500);
-              }}
-              className={cn(
-                'px-2 py-1 rounded-md border',
-                isDark ? 'border-white/15 hover:bg-white/10' : 'border-amber-300 hover:bg-amber-100'
-              )}
-              title="Copy URL"
-            >
-              {copiedUrl ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
-            </button>
-            <button
-              type="button"
-              onClick={() => setDismissedFrameBanner(true)}
-              className="p-1 rounded-md opacity-70 hover:opacity-100"
-              title="Dismiss notice"
-            >
-              <X className="w-3 h-3" />
-            </button>
-          </div>
         </div>
       )}
 
