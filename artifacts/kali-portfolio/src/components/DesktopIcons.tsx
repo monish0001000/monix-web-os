@@ -1,5 +1,6 @@
-import { useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
+import { computeDesktopIconGridLayout } from "@/lib/desktopLayout";
 
 interface DesktopIconsProps {
   onOpenWindow: (id: string) => void;
@@ -7,6 +8,7 @@ interface DesktopIconsProps {
   onSelectIcon: (id: string | null) => void;
   dragConstraintsRef: React.RefObject<HTMLDivElement | null>;
   onLongPress?: (x: number, y: number) => void;
+  arrangeVersion?: number;
 }
 
 function TrashIcon() {
@@ -496,30 +498,24 @@ function RedTeamDesktopIcon() {
   );
 }
 
-const ICONS_COL1 = [
-  { id: "home",       label: "Home",        icon: <HomeIcon />,       window: "files"     },
-  { id: "trash",      label: "Trash",       icon: <TrashIcon />,      window: "trash"     },
-  { id: "filesystem", label: "File System", icon: <FileSystemIcon />, window: "files"     },
-  { id: "github",     label: "GitHub",      icon: <GitHubIcon />,     window: "github"    },
-  { id: "portfolio",  label: "Portfolio",   icon: <PortfolioIcon />,  window: "portfolio" },
-  { id: "browser",    label: "Browser",     icon: <BrowserIcon />,    window: "browser"   },
-  { id: "sentinel",   label: "Sentinel SOC",icon: <SentinelIcon />,   window: "sentinel"  },
-  { id: "aura",       label: "AURA AI",     icon: <AuraIcon />,       window: "aura"      },
-];
-
-const ICONS_COL2 = [
-  { id: "chess",        label: "Chess",          icon: <ChessIcon />,          window: "chess"        },
-  { id: "cyberchef",    label: "CyberChef",     icon: <CyberChefIcon />,      window: "cyberchef"    },
-  { id: "codestudio",   label: "Code Studio",   icon: <CodeStudioIcon />,     window: "codestudio"   },
-  { id: "threatmodeler",label: "Threat Modeler",icon: <ThreatModelerIcon />,  window: "threatmodeler"},
-  { id: "cykrypt",      label: "CYKRYPT",        icon: <CykryptIcon />,        window: "cykrypt"      },
-  { id: "settings",     label: "Settings",      icon: <SettingsIcon />,       window: "settings"     },
-  { id: "securecomm",   label: "MONIX-COMM",    icon: <SecureCommIcon />,     window: "securecomm"   },
-  { id: "dossier",      label: "Dossier",       icon: <DossierIcon />,        window: "dossier"      },
-];
-
-const ICONS_COL3 = [
-  { id: "redteam",      label: "Red Team",       icon: <RedTeamDesktopIcon />, window: "redteam"      },
+const DESKTOP_ICONS = [
+  { id: "home",          label: "Home",           icon: <HomeIcon />,           window: "files"         },
+  { id: "trash",         label: "Trash",          icon: <TrashIcon />,          window: "trash"         },
+  { id: "filesystem",    label: "File System",    icon: <FileSystemIcon />,    window: "files"         },
+  { id: "github",        label: "GitHub",         icon: <GitHubIcon />,         window: "github"        },
+  { id: "portfolio",     label: "Portfolio",      icon: <PortfolioIcon />,      window: "portfolio"     },
+  { id: "browser",       label: "Browser",        icon: <BrowserIcon />,        window: "browser"       },
+  { id: "sentinel",      label: "Sentinel SOC",   icon: <SentinelIcon />,       window: "sentinel"      },
+  { id: "aura",          label: "AURA AI",        icon: <AuraIcon />,           window: "aura"          },
+  { id: "chess",         label: "Chess",          icon: <ChessIcon />,          window: "chess"         },
+  { id: "cyberchef",     label: "CyberChef",      icon: <CyberChefIcon />,      window: "cyberchef"     },
+  { id: "codestudio",    label: "Code Studio",    icon: <CodeStudioIcon />,     window: "codestudio"    },
+  { id: "threatmodeler", label: "Threat Modeler", icon: <ThreatModelerIcon />,  window: "threatmodeler" },
+  { id: "cykrypt",       label: "CYKRYPT",        icon: <CykryptIcon />,        window: "cykrypt"       },
+  { id: "settings",      label: "Settings",       icon: <SettingsIcon />,       window: "settings"      },
+  { id: "securecomm",    label: "MONIX-COMM",     icon: <SecureCommIcon />,     window: "securecomm"    },
+  { id: "dossier",       label: "Dossier",        icon: <DossierIcon />,        window: "dossier"       },
+  { id: "redteam",       label: "Red Team",       icon: <RedTeamDesktopIcon />, window: "redteam"       },
 ];
 
 function IconItem({
@@ -529,6 +525,9 @@ function IconItem({
   onOpenWindow,
   onLongPress,
   dragConstraintsRef,
+  cellWidth,
+  cellHeight,
+  isCompact,
 }: {
   item: { id: string; label: string; icon: React.ReactNode; window: string };
   selectedIcon: string | null;
@@ -536,6 +535,9 @@ function IconItem({
   onOpenWindow: (id: string) => void;
   onLongPress?: (x: number, y: number) => void;
   dragConstraintsRef: React.RefObject<HTMLDivElement | null>;
+  cellWidth: number;
+  cellHeight: number;
+  isCompact: boolean;
 }) {
   const isSelected = selectedIcon === item.id;
   const lpTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -554,29 +556,34 @@ function IconItem({
 
   return (
     <motion.div
-      key={item.id}
       drag
       dragMomentum={false}
       dragConstraints={dragConstraintsRef}
       dragElastic={0}
       whileDrag={{ scale: 1.06, zIndex: 50, cursor: "grabbing" }}
+      title={item.label}
+      data-desktop-icon={item.id}
       style={{
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
-        gap: 3,
+        justifyContent: "flex-start",
+        gap: isCompact ? 4 : 5,
         cursor: "grab",
-        padding: "5px 7px 4px",
+        padding: isCompact ? "5px 4px 4px" : "6px 4px 5px",
         userSelect: "none",
-        width: 66,
+        width: cellWidth,
+        height: cellHeight,
+        boxSizing: "border-box",
         background: isSelected ? "rgba(54,123,240,0.28)" : "transparent",
         border: isSelected
           ? "1px solid rgba(54,123,240,0.55)"
           : "1px solid transparent",
         outline: isSelected ? "1px solid rgba(54,123,240,0.15)" : "none",
-        transition: "background 0.1s, border-color 0.1s",
+        transition: "background 0.12s, border-color 0.12s",
         position: "relative",
-        borderRadius: 3,
+        borderRadius: 5,
+        pointerEvents: "auto",
       }}
       onClick={(e) => {
         e.stopPropagation();
@@ -585,6 +592,9 @@ function IconItem({
       onDoubleClick={(e) => {
         e.stopPropagation();
         onOpenWindow(item.window);
+      }}
+      onContextMenu={() => {
+        onSelectIcon(item.id);
       }}
       onTouchStart={(e) => {
         e.stopPropagation();
@@ -600,17 +610,26 @@ function IconItem({
       }}
       onTouchMove={cancelLongPress}
     >
-      {item.icon}
+      <div style={{ flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
+        {item.icon}
+      </div>
       <span
         style={{
-          fontSize: 11,
+          fontSize: isCompact ? 10.5 : 11,
           color: "#ffffff",
           textAlign: "center",
-          lineHeight: 1.2,
+          lineHeight: 1.22,
           textShadow:
             "1px 1px 3px rgba(0,0,0,0.95), 0 0 8px rgba(0,0,0,1), -1px -1px 3px rgba(0,0,0,0.9)",
-          wordBreak: "break-word",
-          maxWidth: 60,
+          wordBreak: "normal",
+          overflowWrap: "break-word",
+          display: "-webkit-box",
+          WebkitLineClamp: 2,
+          WebkitBoxOrient: "vertical",
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          width: "100%",
+          maxWidth: cellWidth - 8,
           fontWeight: 500,
           pointerEvents: "none",
         }}
@@ -627,57 +646,102 @@ export default function DesktopIcons({
   onSelectIcon,
   dragConstraintsRef,
   onLongPress,
+  arrangeVersion = 0,
 }: DesktopIconsProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [bounds, setBounds] = useState<{ width: number; height: number }>(() => {
+    if (typeof window === "undefined") return { width: 1280, height: 672 };
+    return {
+      width: window.innerWidth,
+      height: Math.max(240, window.innerHeight - 48),
+    };
+  });
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    const measure = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setBounds((prev) =>
+          prev.width === Math.floor(rect.width) && prev.height === Math.floor(rect.height)
+            ? prev
+            : { width: Math.floor(rect.width), height: Math.floor(rect.height) }
+        );
+      }
+    };
+
+    measure();
+
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver(measure);
+      observer.observe(el);
+    }
+
+    window.addEventListener("resize", measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, []);
+
+  const layout = useMemo(
+    () => computeDesktopIconGridLayout(bounds.width, bounds.height, DESKTOP_ICONS.length),
+    [bounds.width, bounds.height]
+  );
+
+  const layoutSignature = `${arrangeVersion}-${layout.rowsPerCol}-${layout.cols}-${layout.cellWidth}-${layout.cellHeight}-${layout.colGap}-${layout.rowGap}`;
+  const gridWidth =
+    layout.cols > 0
+      ? layout.cols * layout.cellWidth +
+        Math.max(0, layout.cols - 1) * layout.colGap +
+        layout.padLeft +
+        layout.padRight
+      : 0;
+
   return (
     <div
-      className="absolute z-10 font-sans"
+      ref={containerRef}
+      className="font-sans"
       style={{
         position: "absolute",
-        top: 40,
-        left: 10,
-        display: "flex",
-        gap: 16,
-        pointerEvents: "auto",
-        width: "auto",
-        bottom: 40,
+        inset: 0,
+        zIndex: 10,
+        pointerEvents: layout.needsScroll ? "auto" : "none",
+        overflowY: layout.needsScroll ? "auto" : "hidden",
+        overflowX: "hidden",
       }}
     >
-      <div style={{ display: "flex", flexDirection: "column", gap: 16, width: 70 }}>
-        {ICONS_COL1.map((item) => (
+      <div
+        key={layoutSignature}
+        style={{
+          display: "grid",
+          gridAutoFlow: "column",
+          gridTemplateRows: `repeat(${layout.rowsPerCol}, ${layout.cellHeight}px)`,
+          gridTemplateColumns: `repeat(${layout.cols}, ${layout.cellWidth}px)`,
+          gridAutoColumns: `${layout.cellWidth}px`,
+          rowGap: layout.rowGap,
+          columnGap: layout.colGap,
+          padding: `${layout.padTop}px ${layout.padRight}px ${layout.padBottom}px ${layout.padLeft}px`,
+          width: gridWidth,
+          boxSizing: "border-box",
+          pointerEvents: "none",
+        }}
+      >
+        {DESKTOP_ICONS.map((item) => (
           <IconItem
-            key={item.id}
+            key={`${item.id}-${layoutSignature}`}
             item={item}
             selectedIcon={selectedIcon}
             onSelectIcon={onSelectIcon}
             onOpenWindow={onOpenWindow}
             onLongPress={onLongPress}
             dragConstraintsRef={dragConstraintsRef}
-          />
-        ))}
-      </div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 16, width: 70 }}>
-        {ICONS_COL2.map((item) => (
-          <IconItem
-            key={item.id}
-            item={item}
-            selectedIcon={selectedIcon}
-            onSelectIcon={onSelectIcon}
-            onOpenWindow={onOpenWindow}
-            onLongPress={onLongPress}
-            dragConstraintsRef={dragConstraintsRef}
-          />
-        ))}
-      </div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 16, width: 70 }}>
-        {ICONS_COL3.map((item) => (
-          <IconItem
-            key={item.id}
-            item={item}
-            selectedIcon={selectedIcon}
-            onSelectIcon={onSelectIcon}
-            onOpenWindow={onOpenWindow}
-            onLongPress={onLongPress}
-            dragConstraintsRef={dragConstraintsRef}
+            cellWidth={layout.cellWidth}
+            cellHeight={layout.cellHeight}
+            isCompact={layout.isCompact}
           />
         ))}
       </div>

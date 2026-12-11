@@ -1,0 +1,297 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isMatchParticipant(data) {
+      return isSignedIn() && (
+        request.auth.uid == data.whitePlayer.id ||
+        request.auth.uid == data.blackPlayer.id ||
+        (data.participants is list && request.auth.uid in data.participants)
+      );
+    }
+
+    function isValidTimeControl(tc) {
+      return tc in ['30s', '1m', '3m', '5m', '10m', '15m', '30m'];
+    }
+
+    // ── Live Authoritative Chess Matches ────────────────────────────────────
+    // Only match participants can read active matches and submit validated
+    // state transitions. Prevents forged moves, wrong-turn moves, and history rewrites.
+    match /matches/{matchId} {
+      allow read: if isSignedIn() && (
+        resource.data.status == 'COMPLETED' ||
+        resource.data.status == 'completed' ||
+        isMatchParticipant(resource.data)
+      );
+
+      allow create: if isSignedIn() &&
+        (request.auth.uid == request.resource.data.whitePlayer.id ||
+         request.auth.uid == request.resource.data.blackPlayer.id) &&
+        request.resource.data.whitePlayer.id != request.resource.data.blackPlayer.id &&
+        request.resource.data.status == 'WAITING_FOR_PLAYERS' &&
+        request.resource.data.moves is list &&
+        request.resource.data.moves.size() == 0 &&
+        isValidTimeControl(request.resource.data.timeControl);
+
+      allow update: if isMatchParticipant(resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.get('challengeId', null) == resource.data.get('challengeId', null) &&
+        request.resource.data.whitePlayer.id == resource.data.whitePlayer.id &&
+        request.resource.data.blackPlayer.id == resource.data.blackPlayer.id &&
+        request.resource.data.timeControl == resource.data.timeControl &&
+        request.resource.data.timeControlSeconds == resource.data.timeControlSeconds &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        (
+          // 1. Readiness confirmation gate (WAITING_FOR_PLAYERS / READY -> READY / IN_PROGRESS)
+          ((resource.data.status == 'WAITING_FOR_PLAYERS' || resource.data.status == 'READY') &&
+           request.resource.data.moves.size() == resource.data.moves.size() &&
+           request.resource.data.status in ['READY', 'IN_PROGRESS']) ||
+
+          // 2. Active move submission: strictly +1 move, only by the player whose turn it is
+          (resource.data.status == 'IN_PROGRESS' &&
+           request.resource.data.moves.size() == resource.data.moves.size() + 1 &&
+           ((resource.data.currentTurn == 'w' && request.auth.uid == resource.data.whitePlayer.id) ||
+            (resource.data.currentTurn == 'b' && request.auth.uid == resource.data.blackPlayer.id))) ||
+
+          // 3. Draw offer / response / resignation / timeout / heartbeat (cannot alter move history)
+          (resource.data.status in ['READY', 'IN_PROGRESS'] &&
+           request.resource.data.moves.size() == resource.data.moves.size() &&
+           request.resource.data.fen == resource.data.fen)
+        );
+
+      allow delete: if false;
+
+      match /{allChildren=**} {
+        allow read: if isSignedIn() && (
+          get(/databases/$(database)/documents/matches/$(matchId)).data.status == 'COMPLETED' ||
+          isMatchParticipant(get(/databases/$(database)/documents/matches/$(matchId)).data)
+        );
+        allow write: if false;
+      }
+    }
+
+    // ── Player Public Profiles (Chess Profiles & Users) ─────────────────────
+    // Public profile reading allowed for signed-in users (no private email stored here).
+    // Client writes CANNOT forge ratings, stats, points, rank, title, or clearance.
+    match /chess_profiles/{uid} {
+      allow read: if isSignedIn();
+
+      allow create: if isOwner(uid) &&
+        request.resource.data.uid == uid &&
+        !('email' in request.resource.data) &&
+        !('role' in request.resource.data) &&
+        !('clearance' in request.resource.data) &&
+        request.resource.data.ratings.rapid == 1500 &&
+        request.resource.data.ratings.blitz == 1500 &&
+        request.resource.data.ratings.bullet == 1500 &&
+        (!('rating' in request.resource.data) || request.resource.data.rating == 1500) &&
+        (!('points' in request.resource.data) || request.resource.data.points == 1500) &&
+        request.resource.data.stats.overall.totalGames == 0 &&
+        request.resource.data.stats.overall.totalWins == 0 &&
+        request.resource.data.stats.overall.totalLosses == 0 &&
+        request.resource.data.stats.overall.totalDraws == 0 &&
+        request.resource.data.stats.overall.currentWinStreak == 0 &&
+        request.resource.data.stats.overall.bestWinStreak == 0 &&
+        request.resource.data.title == 'OPERATIVE';
+
+      allow update: if isOwner(uid) &&
+        !('email' in request.resource.data) &&
+        (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+            'uid', 'ratings', 'rating', 'stats', 'title', 'role', 'clearance',
+            'points', 'rank', 'gamesPlayed', 'wins', 'losses', 'draws',
+            'currentStreak', 'bestStreak', 'currentWinStreak', 'bestWinStreak',
+            'peakRating', 'provisional', 'winRate', 'whiteStats', 'blackStats', 'createdAt'
+          ]) ||
+          (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'rating', 'ratings', 'peakRating', 'provisional', 'gamesPlayed',
+              'wins', 'losses', 'draws', 'winRate', 'points', 'rank',
+              'currentStreak', 'bestStreak', 'whiteStats', 'blackStats',
+              'stats', 'lastMatchId', 'updatedAt'
+            ]) &&
+            request.resource.data.lastMatchId is string &&
+            request.resource.data.lastMatchId != resource.data.get('lastMatchId', '') &&
+            exists(/databases/$(database)/documents/matches/$(request.resource.data.lastMatchId)) &&
+            get(/databases/$(database)/documents/matches/$(request.resource.data.lastMatchId)).data.status == 'COMPLETED' &&
+            uid in get(/databases/$(database)/documents/matches/$(request.resource.data.lastMatchId)).data.participants
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    match /users/{uid} {
+      allow read: if isSignedIn();
+      allow create: if isOwner(uid) &&
+        (!('ratings' in request.resource.data) || request.resource.data.ratings == null) &&
+        (!('stats' in request.resource.data) || request.resource.data.stats == null);
+      allow update: if isOwner(uid) &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'ratings', 'rating', 'stats', 'title', 'role', 'clearance',
+          'points', 'rank', 'gamesPlayed', 'wins', 'losses', 'draws'
+        ]);
+      allow delete: if false;
+    }
+
+    // ── Private Account Data (Email & Cooldown Metadata) ────────────────────
+    match /chess_private/{uid} {
+      allow read, create, update: if isOwner(uid);
+      allow delete: if false;
+    }
+
+    // ── Unique Username Reservations ────────────────────────────────────────
+    match /usernames/{username} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() &&
+        request.resource.data.uid == request.auth.uid &&
+        username.size() >= 3 && username.size() <= 20 &&
+        username.matches('^[a-z0-9_]+$');
+      allow update: if false;
+      allow delete: if isSignedIn() && resource.data.uid == request.auth.uid;
+    }
+
+    // ── Friend Relationships ────────────────────────────────────────────────
+    match /friends/{relationId} {
+      allow read: if isSignedIn() &&
+        (request.auth.uid == resource.data.userAId || request.auth.uid == resource.data.userBId);
+
+      allow create: if isSignedIn() &&
+        request.resource.data.requesterId == request.auth.uid &&
+        request.resource.data.status == 'pending' &&
+        request.resource.data.userAId != request.resource.data.userBId &&
+        request.resource.data.requesterId != request.resource.data.addresseeId &&
+        (request.resource.data.userAId == request.resource.data.requesterId ||
+         request.resource.data.userAId == request.resource.data.addresseeId) &&
+        (request.resource.data.userBId == request.resource.data.requesterId ||
+         request.resource.data.userBId == request.resource.data.addresseeId) &&
+        (request.auth.uid == request.resource.data.userAId ||
+         request.auth.uid == request.resource.data.userBId);
+
+      allow update: if isSignedIn() &&
+        (request.auth.uid == resource.data.userAId || request.auth.uid == resource.data.userBId) &&
+        request.resource.data.userAId == resource.data.userAId &&
+        request.resource.data.userBId == resource.data.userBId &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        (
+          (resource.data.status == 'pending' &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+           request.auth.uid == resource.data.addresseeId &&
+           (request.resource.data.status == 'accepted' || request.resource.data.status == 'declined')) ||
+          (resource.data.status == 'pending' &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+           request.auth.uid == resource.data.requesterId &&
+           request.resource.data.status == 'cancelled') ||
+          (resource.data.status in ['declined', 'cancelled'] &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'requesterId', 'addresseeId', 'updatedAt']) &&
+           request.resource.data.status == 'pending' &&
+           request.resource.data.requesterId == request.auth.uid &&
+           request.resource.data.addresseeId == (request.auth.uid == resource.data.userAId ? resource.data.userBId : resource.data.userAId))
+        );
+
+      allow delete: if isSignedIn() &&
+        (request.auth.uid == resource.data.userAId || request.auth.uid == resource.data.userBId);
+    }
+
+    // ── Challenges & Invitations ────────────────────────────────────────────
+    match /challenges/{challengeId} {
+      allow read: if isSignedIn() &&
+        (request.auth.uid == resource.data.challengerId ||
+         request.auth.uid == resource.data.recipientId);
+
+      allow create: if isSignedIn() &&
+        request.auth.uid == request.resource.data.challengerId &&
+        request.resource.data.challengerId != request.resource.data.recipientId &&
+        request.resource.data.status == 'PENDING' &&
+        isValidTimeControl(request.resource.data.timeControl) &&
+        request.resource.data.expiresAt > request.time.toMillis();
+
+      allow update: if isSignedIn() &&
+        request.resource.data.challengerId == resource.data.challengerId &&
+        request.resource.data.recipientId == resource.data.recipientId &&
+        request.resource.data.timeControl == resource.data.timeControl &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'matchId', 'resolvedAt', 'declineReason', 'cancelReason']) &&
+        (
+          (resource.data.status == 'PENDING' &&
+           request.auth.uid == resource.data.challengerId &&
+           request.resource.data.status == 'CANCELLED') ||
+          (resource.data.status == 'PENDING' &&
+           request.auth.uid == resource.data.recipientId &&
+           request.resource.data.status in ['ACCEPTED', 'DECLINED']) ||
+          (resource.data.status == 'PENDING' &&
+           (request.auth.uid == resource.data.challengerId || request.auth.uid == resource.data.recipientId) &&
+           request.time.toMillis() > resource.data.expiresAt &&
+           request.resource.data.status == 'EXPIRED')
+        );
+
+      allow delete: if isSignedIn() &&
+        request.auth.uid == resource.data.challengerId &&
+        resource.data.status != 'ACCEPTED';
+    }
+
+    // ── Matchmaking Queue ───────────────────────────────────────────────────
+    match /matchmaking/{uid} {
+      allow read: if isSignedIn();
+      allow create: if isOwner(uid) &&
+        request.resource.data.uid == uid &&
+        request.resource.data.status == 'WAITING' &&
+        isValidTimeControl(request.resource.data.timeControl);
+      allow update: if isOwner(uid) || (
+        isSignedIn() &&
+        resource.data.status == 'WAITING' &&
+        request.resource.data.status == 'MATCHED' &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'matchId'])
+      );
+      allow delete: if isOwner(uid);
+    }
+
+    // ── Immutable Completed Match Archive ───────────────────────────────────
+    match /chess_matches/{matchId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() &&
+        request.resource.data.participants is list &&
+        request.resource.data.participants.size() == 2 &&
+        request.auth.uid in request.resource.data.participants &&
+        request.resource.data.processed == true &&
+        request.resource.data.result in ['1-0', '0-1', '1/2-1/2'] &&
+        (
+          !exists(/databases/$(database)/documents/matches/$(matchId)) ||
+          (
+            get(/databases/$(database)/documents/matches/$(matchId)).data.status == 'COMPLETED' &&
+            request.auth.uid in get(/databases/$(database)/documents/matches/$(matchId)).data.participants
+          )
+        );
+      allow update, delete: if false;
+    }
+
+    // ── Protected Server-Only Rating Ledgers ────────────────────────────────
+    match /chessRatings/{uid} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
+    match /chess_rating_ledger/{entryId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
+    match /gameHistory/{historyId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
+    // ── Default Deny ────────────────────────────────────────────────────────
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

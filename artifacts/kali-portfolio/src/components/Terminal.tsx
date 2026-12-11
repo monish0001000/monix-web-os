@@ -1,5 +1,8 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import WindowChrome from "./WindowChrome";
+import LinuxLabView, { LabInitialTab } from "./terminal/LinuxLabView";
+import { filterCommands, getCommandDoc } from "../lib/linuxLab/commandsData";
+import { CATEGORY_LABELS, LEVEL_LABELS, SkillLevel } from "../lib/linuxLab/types";
 
 interface TerminalProps {
   onClose: () => void;
@@ -29,7 +32,7 @@ const WELCOME_LINES: TerminalLine[] = [
   { type: "welcome", content: "  ╚═╝     ╚═╝ ╚═════╝ ╚═╝  ╚═══╝╚═╝╚═╝  ╚═╝" },
   { type: "welcome", content: "" },
   { type: "welcome", content: "  MONIX OS v1.0.0  ──  cybersecurity student & developer" },
-  { type: "welcome", content: "  Type 'help' for available commands." },
+  { type: "welcome", content: "  Type 'help' for available commands or 'linux-cmd' for Linux Lab." },
   { type: "welcome", content: "" },
 ];
 
@@ -97,6 +100,12 @@ export default function Terminal({
   const [commandHistory, setCommandHistory] = useState<string[]>([]);
   const [historyIndex, setHistoryIndex] = useState(-1);
   const [hackMode, setHackMode] = useState(false);
+  const [labConfig, setLabConfig] = useState<{
+    open: boolean;
+    tab: LabInitialTab;
+    command?: string;
+    challengeId?: string;
+  }>({ open: false, tab: "explore" });
 
   const inputRef = useRef<HTMLInputElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -219,6 +228,13 @@ export default function Terminal({
             { type: "output", content: "  │ sudo su              │ Escalate to root                       │", color: "cyan" },
             { type: "output", content: "  │ exit                 │ Drop root / close terminal             │", color: "cyan" },
             { type: "output", content: "  │ clear                │ Clear screen                           │", color: "cyan" },
+            { type: "output", content: "  ├──────────────────────┼────────────────────────────────────────┤", color: "cyan" },
+            { type: "output", content: "  │ ── LINUX LAB ──      │                                        │", color: "green" },
+            { type: "output", content: "  │ linux-cmd            │ Launch interactive Linux Command Lab   │", color: "green" },
+            { type: "output", content: "  │ linux-cmd [cmd]      │ Open Lab focused on a Linux command    │", color: "green" },
+            { type: "output", content: "  │ linux-cmd challenge  │ Open guided Linux Lab missions         │", color: "green" },
+            { type: "output", content: "  │ linux-cmd man [cmd]  │ Print quick command reference inline   │", color: "green" },
+            { type: "output", content: "  │ linux-cmd list       │ List available Linux lab commands      │", color: "green" },
             { type: "output", content: "  ├──────────────────────┼────────────────────────────────────────┤", color: "cyan" },
             { type: "output", content: "  │ ── MINI CTF ──       │                                        │", color: "red" },
             { type: "output", content: "  │ hack --start         │ Initiate CTF breach sequence           │", color: "red" },
@@ -583,6 +599,99 @@ export default function Terminal({
           break;
         }
 
+        case "linux-cmd": {
+          const sub = args[0]?.toLowerCase();
+          if (!sub || sub === "lab" || sub === "start" || sub === "explore") {
+            push({ type: "output", content: "  Launching MONIX Interactive Linux Command Laboratory...", color: "green" });
+            setLabConfig({ open: true, tab: "explore" });
+            break;
+          }
+          if (sub === "help" || sub === "--help" || sub === "-h") {
+            push(
+              { type: "output", content: "" },
+              { type: "output", content: "  MONIX Linux Command Lab — Usage:", color: "cyan" },
+              { type: "output", content: "    linux-cmd                  Open interactive Linux Lab UI" },
+              { type: "output", content: "    linux-cmd <command>        Open Lab focused on <command>" },
+              { type: "output", content: "    linux-cmd challenge [id]   Open guided interactive challenges" },
+              { type: "output", content: "    linux-cmd shell            Open full-screen sandbox shell" },
+              { type: "output", content: "    linux-cmd list [level]     List commands (beginner|intermediate|advanced)" },
+              { type: "output", content: "    linux-cmd man <command>    Print inline command reference" },
+              { type: "output", content: "" }
+            );
+            break;
+          }
+          if (sub === "challenge" || sub === "challenges") {
+            push({ type: "output", content: "  Opening Linux Lab Challenges...", color: "green" });
+            setLabConfig({ open: true, tab: "challenges", challengeId: args[1] });
+            break;
+          }
+          if (sub === "shell" || sub === "sandbox") {
+            push({ type: "output", content: "  Opening Linux Lab Sandbox Shell...", color: "green" });
+            setLabConfig({ open: true, tab: "shell" });
+            break;
+          }
+          if (sub === "list") {
+            const lvlArg = args[1]?.toLowerCase() as SkillLevel | undefined;
+            const validLvl = lvlArg === "beginner" || lvlArg === "intermediate" || lvlArg === "advanced" ? lvlArg : "all";
+            const cmds = filterCommands({ level: validLvl });
+            push(
+              { type: "output", content: "" },
+              { type: "output", content: `  Linux Lab Commands (${validLvl === "all" ? "All Levels" : LEVEL_LABELS[validLvl]} — ${cmds.length}):`, color: "cyan" }
+            );
+            cmds.forEach((c) => {
+              push({
+                type: "output",
+                content: `  ${c.name.padEnd(14)} [${c.level.slice(0, 3).toUpperCase()}] ${CATEGORY_LABELS[c.category].padEnd(25)} ${c.summary}`,
+              });
+            });
+            push({ type: "output", content: "" });
+            break;
+          }
+          if (sub === "man" || sub === "explain" || sub === "info") {
+            const target = args[1];
+            if (!target) {
+              push({ type: "error", content: "  Usage: linux-cmd man <command>" });
+              break;
+            }
+            const doc = getCommandDoc(target);
+            if (!doc) {
+              push({ type: "error", content: `  linux-cmd: unknown command '${target}'. Run 'linux-cmd list'.` });
+              break;
+            }
+            push(
+              { type: "output", content: "" },
+              { type: "output", content: `  ${doc.name.toUpperCase()} — ${doc.title} (${LEVEL_LABELS[doc.level]} / ${CATEGORY_LABELS[doc.category]})`, color: "cyan" },
+              { type: "output", content: `  Syntax : ${doc.syntax}`, color: "yellow" },
+              { type: "output", content: `  Summary: ${doc.explanation}` },
+              { type: "output", content: "  Flags:", color: "cyan" },
+              ...doc.flags.map((f) => ({
+                type: "output" as LineType,
+                content: `    ${f.flag.padEnd(16)} ${f.description}`,
+              })),
+              { type: "output", content: "  Examples:", color: "cyan" },
+              ...doc.examples.map((ex) => ({
+                type: "output" as LineType,
+                content: `    $ ${ex.command}  # ${ex.description}`,
+                color: "green",
+              })),
+              { type: "output", content: "" }
+            );
+            break;
+          }
+
+          const directDoc = getCommandDoc(sub);
+          if (directDoc) {
+            push({ type: "output", content: `  Opening Linux Lab for '${directDoc.name}'...`, color: "green" });
+            setLabConfig({ open: true, tab: "explore", command: directDoc.name });
+          } else {
+            push(
+              { type: "error", content: `  linux-cmd: unknown subcommand or command '${args.join(" ")}'` },
+              { type: "output", content: "  Run 'linux-cmd help' or 'linux-cmd list' to see available options." }
+            );
+          }
+          break;
+        }
+
         default: {
           if (fullCmd === "sudo su") {
             setIsRoot(true);
@@ -699,7 +808,13 @@ export default function Terminal({
 
   return (
     <WindowChrome
-      title={isRoot ? "root@system: ~" : "monix@system: ~"}
+      title={
+        labConfig.open
+          ? "MONIX LINUX LAB — monix@lab"
+          : isRoot
+            ? "root@system: ~"
+            : "monix@system: ~"
+      }
       onClose={onClose}
       onMinimize={onMinimize}
       isActive={isActive}
@@ -710,6 +825,17 @@ export default function Terminal({
       height={500}
       zIndex={zIndex}
     >
+      {labConfig.open ? (
+        <LinuxLabView
+          initialTab={labConfig.tab}
+          initialCommand={labConfig.command}
+          initialChallengeId={labConfig.challengeId}
+          onExit={() => {
+            setLabConfig({ open: false, tab: "explore" });
+            setTimeout(() => inputRef.current?.focus(), 50);
+          }}
+        />
+      ) : (
       <div
         className={`w-full h-full ${matrixMode ? "bg-black" : "bg-[#0d0d0d]"} p-3 font-mono text-sm text-green-400 overflow-y-auto`}
         onClick={() => inputRef.current?.focus()}
@@ -742,6 +868,7 @@ export default function Terminal({
           <div ref={bottomRef} />
         </div>
       </div>
+      )}
     </WindowChrome>
   );
 }

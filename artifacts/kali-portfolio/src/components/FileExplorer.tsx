@@ -1,7 +1,7 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  Folder, FileText, File, Image as ImageIcon, Archive,
+  Folder, FolderOpen, FolderPlus, FileText, File, Image as ImageIcon, Archive,
   ChevronRight, Cloud, Upload, CheckCircle, XCircle,
   HardDrive, Loader2, Database, AlertTriangle,
   Download, RefreshCw, ExternalLink, Mouse,
@@ -9,6 +9,7 @@ import {
   Lock, Unlock, KeyRound, Eye, EyeOff, ShieldCheck,
 } from "lucide-react";
 import WindowChrome from "./WindowChrome";
+import ContextMenuSurface, { type ContextMenuEntry } from "./ContextMenuSurface";
 import { supabase, isSupabaseConfigured, getSupabaseClient } from "@/lib/supabaseClient";
 import { useOSStore } from "@/lib/store";
 import type { VFSNode } from "@/lib/vfsUtils";
@@ -146,7 +147,7 @@ type ToastKind = "success" | "error" | "info";
 interface Toast { id: number; kind: ToastKind; msg: string }
 
 // ─── Context menu item ────────────────────────────────────────────────────────
-interface CtxMenuItem { label: string; icon: React.ReactNode; action: () => void; danger?: boolean }
+type CtxMenuItem = ContextMenuEntry;
 
 // ─── Main component ───────────────────────────────────────────────────────────
 export default function FileExplorer({
@@ -191,14 +192,6 @@ export default function FileExplorer({
   useEffect(() => {
     setNavStack(["root"]);
   }, [localFileSystem.length]);
-
-  // Close ctx menu on outside click
-  useEffect(() => {
-    if (!ctxMenu) return;
-    const handler = () => setCtxMenu(null);
-    window.addEventListener("click", handler);
-    return () => window.removeEventListener("click", handler);
-  }, [ctxMenu]);
 
   // External folder navigation listener (e.g. from browser downloads)
   useEffect(() => {
@@ -458,17 +451,23 @@ export default function FileExplorer({
     e.stopPropagation();
     const items: CtxMenuItem[] = node.type === "folder"
       ? [
-          { label: "Open", icon: <Folder size={11} />, action: () => navigateInto(node) },
-          ...(node.isUserCreated ? [
-            { label: "Delete Folder", icon: <Trash2 size={11} />, action: () => removeVFSNode(node.id), danger: true }
-          ] : [])
+          { id: "open-folder", label: "Open", icon: <FolderOpen size={14} />, action: () => navigateInto(node) },
+          ...(node.isUserCreated
+            ? [
+                { type: "separator", id: "sep-delete-folder" } satisfies ContextMenuEntry,
+                { id: "delete-folder", label: "Delete Folder", icon: <Trash2 size={14} />, action: () => removeVFSNode(node.id), danger: true },
+              ]
+            : []),
         ]
       : [
-          { label: "Open",     icon: <ExternalLink size={11} />, action: () => openFile(node) },
-          { label: "Download", icon: <Download size={11} />,     action: () => downloadFile(node) },
-          ...(node.isUserCreated ? [
-            { label: "Delete File", icon: <Trash2 size={11} />, action: () => removeVFSNode(node.id), danger: true }
-          ] : [])
+          { id: "open-file", label: "Open", icon: <ExternalLink size={14} />, action: () => openFile(node) },
+          { id: "download-file", label: "Download", icon: <Download size={14} />, action: () => downloadFile(node) },
+          ...(node.isUserCreated
+            ? [
+                { type: "separator", id: "sep-delete-file" } satisfies ContextMenuEntry,
+                { id: "delete-file", label: "Delete File", icon: <Trash2 size={14} />, action: () => removeVFSNode(node.id), danger: true },
+              ]
+            : []),
         ];
     setCtxMenu({ x: e.clientX, y: e.clientY, items });
   };
@@ -636,14 +635,6 @@ export default function FileExplorer({
     }
   }, [pushToast]);
 
-  // Close cloud menus on outside click
-  useEffect(() => {
-    if (!cloudWindowMenu && !cloudItemMenu) return;
-    const handler = () => { setCloudWindowMenu(null); setCloudItemMenu(null); };
-    window.addEventListener("click", handler);
-    return () => window.removeEventListener("click", handler);
-  }, [cloudWindowMenu, cloudItemMenu]);
-
   const toastColors: Record<ToastKind, { bg: string; border: string; color: string; shadow: string }> = {
     success: { bg:"rgba(0,255,136,0.1)",   border:"rgba(0,255,136,0.35)",   color:"#00ff88", shadow:"0 0 20px rgba(0,255,136,0.2)"   },
     error:   { bg:"rgba(248,113,113,0.1)", border:"rgba(248,113,113,0.35)", color:"#f87171", shadow:"0 0 20px rgba(248,113,113,0.2)" },
@@ -749,8 +740,8 @@ export default function FileExplorer({
                     x: e.clientX,
                     y: e.clientY,
                     items: [
-                      { label: "Upload File Here", icon: <Upload size={11} />, action: () => requestUpload("local") },
-                      { label: "New Folder", icon: <Folder size={11} />, action: handleCreateFolder },
+                      { id: "upload-local", label: "Upload File Here", icon: <Upload size={14} />, action: () => requestUpload("local") },
+                      { id: "new-folder", label: "New Folder", icon: <FolderPlus size={14} />, action: handleCreateFolder },
                     ],
                   });
                 }}
@@ -1035,96 +1026,80 @@ export default function FileExplorer({
                 {/* ── Cloud Window Context Menu (empty space) ── */}
                 <AnimatePresence>
                   {cloudWindowMenu && (
-                    <motion.div
-                      initial={{ opacity:0, scale:0.93 }}
-                      animate={{ opacity:1, scale:1 }}
-                      exit={{ opacity:0, scale:0.93 }}
-                      transition={{ duration:0.12 }}
-                      className="fixed flex flex-col py-1 rounded-lg overflow-hidden"
-                      style={{
-                        left: cloudWindowMenu.x, top: cloudWindowMenu.y,
-                        zIndex: (zIndex ?? 100) + 70,
-                        background: "rgba(8,8,8,0.97)",
-                        border: "1px solid rgba(0,240,255,0.2)",
-                        backdropFilter: "blur(16px)",
-                        boxShadow: "0 8px 40px rgba(0,0,0,0.75), 0 0 20px rgba(0,240,255,0.08)",
-                        minWidth: 160,
-                      }}
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      {[
-                        { label: "📤  Upload File", action: () => { setCloudWindowMenu(null); requestUpload("cloud"); } },
-                        { label: "🔄  Refresh",      action: () => { setCloudWindowMenu(null); setGridRefreshing(true); fetchCloudFiles().finally(() => { setTimeout(() => setGridRefreshing(false), 300); }); } },
-                      ].map(({ label, action }) => (
-                        <button key={label} onClick={action}
-                          className="flex items-center px-3 py-2 text-[11px] tracking-wider text-left transition-all"
-                          style={{ color:"rgba(255,255,255,0.75)" }}
-                          onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.background="rgba(0,240,255,0.07)"; (e.currentTarget as HTMLButtonElement).style.color="#00f0ff"; }}
-                          onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.background="transparent"; (e.currentTarget as HTMLButtonElement).style.color="rgba(255,255,255,0.75)"; }}
-                        >{label}</button>
-                      ))}
-                    </motion.div>
+                    <ContextMenuSurface
+                      x={cloudWindowMenu.x}
+                      y={cloudWindowMenu.y}
+                      onClose={() => setCloudWindowMenu(null)}
+                      zIndex={(zIndex ?? 100) + 70}
+                      minWidth={176}
+                      variant="cyber"
+                      ariaLabel="Cloud drive actions"
+                      items={[
+                        {
+                          id: "cloud-upload",
+                          label: "Upload File",
+                          icon: <Upload size={14} />,
+                          action: () => requestUpload("cloud"),
+                        },
+                        {
+                          id: "cloud-refresh",
+                          label: "Refresh",
+                          icon: <RefreshCw size={14} />,
+                          action: () => {
+                            setGridRefreshing(true);
+                            fetchCloudFiles().finally(() => {
+                              setTimeout(() => setGridRefreshing(false), 300);
+                            });
+                          },
+                        },
+                      ]}
+                    />
                   )}
                 </AnimatePresence>
 
                 {/* ── Cloud Item Context Menu (file) ── */}
                 <AnimatePresence>
                   {cloudItemMenu && (
-                    <motion.div
-                      initial={{ opacity:0, scale:0.93 }}
-                      animate={{ opacity:1, scale:1 }}
-                      exit={{ opacity:0, scale:0.93 }}
-                      transition={{ duration:0.12 }}
-                      className="fixed flex flex-col py-1 rounded-lg overflow-hidden"
-                      style={{
-                        left: cloudItemMenu.x, top: cloudItemMenu.y,
-                        zIndex: (zIndex ?? 100) + 70,
-                        background: "rgba(8,8,8,0.97)",
-                        border: "1px solid rgba(0,240,255,0.2)",
-                        backdropFilter: "blur(16px)",
-                        boxShadow: "0 8px 40px rgba(0,0,0,0.75), 0 0 20px rgba(0,240,255,0.08)",
-                        minWidth: 160,
-                      }}
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      {[
+                    <ContextMenuSurface
+                      x={cloudItemMenu.x}
+                      y={cloudItemMenu.y}
+                      onClose={() => setCloudItemMenu(null)}
+                      zIndex={(zIndex ?? 100) + 70}
+                      minWidth={176}
+                      variant="cyber"
+                      ariaLabel="Cloud file actions"
+                      items={[
                         {
-                          label: "📂  Open",
-                          icon: null,
-                          danger: false,
-                          action: () => { doCloudOpen(cloudItemMenu.file); setCloudItemMenu(null); },
+                          id: "cloud-open",
+                          label: "Open",
+                          icon: <ExternalLink size={14} />,
+                          action: () => doCloudOpen(cloudItemMenu.file),
                         },
                         {
-                          label: "📥  Download",
-                          icon: <Download size={11} />,
-                          danger: false,
-                          action: () => { doCloudDownload(cloudItemMenu.file); setCloudItemMenu(null); },
+                          id: "cloud-download",
+                          label: "Download",
+                          icon: <Download size={14} />,
+                          action: () => doCloudDownload(cloudItemMenu.file),
                         },
                         {
-                          label: "✏️  Rename",
-                          icon: <Pencil size={11} />,
-                          danger: false,
+                          id: "cloud-rename",
+                          label: "Rename",
+                          icon: <Pencil size={14} />,
                           action: () => {
                             setRenamingId(cloudItemMenu.file.id);
                             setRenameValue(cloudItemMenu.file.file_name);
-                            setCloudItemMenu(null);
                           },
                         },
+                        { type: "separator", id: "sep-cloud-delete" },
                         {
-                          label: "🗑️  Delete",
-                          icon: <Trash2 size={11} />,
+                          id: "cloud-delete",
+                          label: "Delete",
+                          icon: <Trash2 size={14} />,
                           danger: true,
-                          action: () => { doCloudDelete(cloudItemMenu.file); setCloudItemMenu(null); },
+                          action: () => doCloudDelete(cloudItemMenu.file),
                         },
-                      ].map(({ label, danger, action }) => (
-                        <button key={label} onClick={action}
-                          className="flex items-center px-3 py-2 text-[11px] tracking-wider text-left transition-all"
-                          style={{ color: danger ? "#f87171" : "rgba(255,255,255,0.75)" }}
-                          onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.background="rgba(0,240,255,0.07)"; (e.currentTarget as HTMLButtonElement).style.color= danger ? "#f87171" : "#00f0ff"; }}
-                          onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.background="transparent"; (e.currentTarget as HTMLButtonElement).style.color= danger ? "#f87171" : "rgba(255,255,255,0.75)"; }}
-                        >{label}</button>
-                      ))}
-                    </motion.div>
+                      ]}
+                    />
                   )}
                 </AnimatePresence>
               </motion.div>
@@ -1135,38 +1110,16 @@ export default function FileExplorer({
         {/* ── In-explorer context menu ── */}
         <AnimatePresence>
           {ctxMenu && (
-            <motion.div
-              initial={{ opacity:0, scale:0.93 }}
-              animate={{ opacity:1, scale:1 }}
-              exit={{ opacity:0, scale:0.93 }}
-              transition={{ duration:0.12 }}
-              className="fixed flex flex-col py-1 rounded-lg overflow-hidden"
-              style={{
-                left:    ctxMenu.x,
-                top:     ctxMenu.y,
-                zIndex:  (zIndex ?? 100) + 60,
-                background:    "rgba(8,8,8,0.96)",
-                border:        "1px solid rgba(0,240,255,0.18)",
-                backdropFilter:"blur(16px)",
-                boxShadow:     "0 8px 40px rgba(0,0,0,0.7), 0 0 20px rgba(0,240,255,0.08)",
-                minWidth:      150,
-              }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              {ctxMenu.items.map((item) => (
-                <button
-                  key={item.label}
-                  onClick={() => { item.action(); setCtxMenu(null); }}
-                  className="flex items-center gap-2.5 px-3 py-2 text-[11px] tracking-wider text-left transition-all"
-                  style={{ color: item.danger ? "#f87171" : "rgba(255,255,255,0.75)" }}
-                  onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "rgba(0,240,255,0.07)"; (e.currentTarget as HTMLButtonElement).style.color = item.danger ? "#f87171" : "#00f0ff"; }}
-                  onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.background = "transparent"; (e.currentTarget as HTMLButtonElement).style.color = item.danger ? "#f87171" : "rgba(255,255,255,0.75)"; }}
-                >
-                  <span style={{ color: item.danger ? "#f87171" : "rgba(0,240,255,0.7)" }}>{item.icon}</span>
-                  {item.label}
-                </button>
-              ))}
-            </motion.div>
+            <ContextMenuSurface
+              x={ctxMenu.x}
+              y={ctxMenu.y}
+              items={ctxMenu.items}
+              onClose={() => setCtxMenu(null)}
+              zIndex={(zIndex ?? 100) + 60}
+              minWidth={176}
+              variant="cyber"
+              ariaLabel="File explorer actions"
+            />
           )}
         </AnimatePresence>
 

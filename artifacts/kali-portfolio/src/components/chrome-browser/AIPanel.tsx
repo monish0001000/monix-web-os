@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { X, Send, Image as ImageIcon, MapPin, Search, Globe, Loader2, MessageSquare, Plus, History, Mic } from 'lucide-react';
 import Markdown from 'react-markdown';
-import { Message } from './types';
+import { Message, BrowserTheme } from './types';
 import { generateChatResponse, ChatOptions } from './geminiService';
 import { cn } from '@/lib/utils';
 
@@ -17,6 +17,8 @@ interface AIPanelProps {
   currentUrl: string;
   initialQuery?: string;
   onClearInitialQuery?: () => void;
+  theme?: BrowserTheme;
+  isIncognito?: boolean;
 }
 
 function SparklesIcon(props: React.SVGProps<SVGSVGElement>) {
@@ -31,7 +33,8 @@ function SparklesIcon(props: React.SVGProps<SVGSVGElement>) {
   );
 }
 
-export function AIPanel({ onClose, currentUrl, initialQuery, onClearInitialQuery }: AIPanelProps) {
+export function AIPanel({ onClose, currentUrl, initialQuery, onClearInitialQuery, theme = 'light', isIncognito }: AIPanelProps) {
+  const isDark = theme === 'dark' || isIncognito;
   const [sessions, setSessions] = useState<ChatSession[]>([
     {
       id: 'default',
@@ -259,12 +262,12 @@ export function AIPanel({ onClose, currentUrl, initialQuery, onClearInitialQuery
   const groupOrder = ['Today', 'Yesterday', 'Previous 7 Days', 'Older'];
 
   return (
-    <div className="flex flex-col h-full bg-white">
-      <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 bg-blue-50/50">
+    <div className={cn("flex flex-col h-full", isDark ? "bg-[#202124] text-gray-100" : "bg-white text-gray-900")}>
+      <div className={cn("flex items-center justify-between px-4 py-3 border-b", isDark ? "border-white/10 bg-[#292a2d]" : "border-gray-200 bg-blue-50/50")}>
         <div className="flex items-center gap-2">
           <button
             onClick={() => setShowHistory(!showHistory)}
-            className="p-1.5 rounded-full hover:bg-blue-100 text-blue-600 transition-colors"
+            className={cn("p-1.5 rounded-full transition-colors", isDark ? "hover:bg-white/10 text-blue-400" : "hover:bg-blue-100 text-blue-600")}
             title="Chat History"
           >
             <History className="w-4 h-4" />
@@ -272,33 +275,33 @@ export function AIPanel({ onClose, currentUrl, initialQuery, onClearInitialQuery
           <div className="w-6 h-6 bg-gradient-to-br from-blue-500 to-purple-600 rounded-full flex items-center justify-center">
             <SparklesIcon className="w-3.5 h-3.5 text-white" />
           </div>
-          <h2 className="font-medium text-gray-800">Gemini Assistant</h2>
+          <h2 className={cn("font-medium", isDark ? "text-gray-100" : "text-gray-800")}>Gemini Assistant</h2>
         </div>
         <div className="flex items-center gap-1">
           <button
             onClick={createNewSession}
-            className="p-1.5 rounded-full hover:bg-gray-200 text-gray-500 transition-colors"
+            className={cn("p-1.5 rounded-full transition-colors", isDark ? "hover:bg-white/10 text-gray-300" : "hover:bg-gray-200 text-gray-500")}
             title="New Chat"
           >
             <Plus className="w-4 h-4" />
           </button>
-          <button onClick={onClose} className="p-1.5 rounded-full hover:bg-gray-200 text-gray-500 transition-colors">
+          <button onClick={onClose} className={cn("p-1.5 rounded-full transition-colors", isDark ? "hover:bg-white/10 text-gray-300" : "hover:bg-gray-200 text-gray-500")}>
             <X className="w-4 h-4" />
           </button>
         </div>
       </div>
 
       {showHistory ? (
-        <div className="flex-1 flex flex-col overflow-hidden bg-gray-50/50">
-          <div className="p-3 border-b border-gray-200 shrink-0">
-            <div className="flex items-center bg-white rounded-md px-3 py-1.5 border border-gray-200 focus-within:border-blue-500 transition-colors">
+        <div className={cn("flex-1 flex flex-col overflow-hidden", isDark ? "bg-[#1a1b1e]" : "bg-gray-50/50")}>
+          <div className={cn("p-3 border-b shrink-0", isDark ? "border-white/10" : "border-gray-200")}>
+            <div className={cn("flex items-center rounded-md px-3 py-1.5 border focus-within:border-blue-500 transition-colors", isDark ? "bg-[#292a2d] border-white/10" : "bg-white border-gray-200")}>
               <Search className="w-4 h-4 text-gray-400 mr-2" />
               <input
                 type="text"
                 value={historySearchQuery}
                 onChange={(e) => setHistorySearchQuery(e.target.value)}
                 placeholder="Search history..."
-                className="flex-1 bg-transparent outline-none text-sm text-gray-700 placeholder-gray-400"
+                className={cn("flex-1 bg-transparent outline-none text-sm placeholder-gray-400", isDark ? "text-gray-100" : "text-gray-700")}
               />
             </div>
           </div>
@@ -322,11 +325,11 @@ export function AIPanel({ onClose, currentUrl, initialQuery, onClearInitialQuery
                           className={cn(
                             "w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left transition-all duration-200",
                             session.id === currentSessionId
-                              ? "bg-blue-100 text-blue-800 shadow-sm ring-1 ring-blue-200"
-                              : "hover:bg-white hover:shadow-sm text-gray-700 border border-transparent hover:border-gray-200"
+                              ? isDark ? "bg-blue-500/20 text-blue-300 ring-1 ring-blue-500/30" : "bg-blue-100 text-blue-800 shadow-sm ring-1 ring-blue-200"
+                              : isDark ? "hover:bg-white/5 text-gray-300" : "hover:bg-white hover:shadow-sm text-gray-700 border border-transparent hover:border-gray-200"
                           )}
                         >
-                          <MessageSquare className={cn("w-4 h-4 shrink-0", session.id === currentSessionId ? "text-blue-600" : "text-gray-400")} />
+                          <MessageSquare className={cn("w-4 h-4 shrink-0", session.id === currentSessionId ? "text-blue-500" : "text-gray-400")} />
                           <span className="text-sm truncate font-medium flex-1">{session.title}</span>
                         </button>
                       ))}
@@ -352,14 +355,14 @@ export function AIPanel({ onClose, currentUrl, initialQuery, onClearInitialQuery
                     "max-w-[85%] rounded-2xl px-4 py-2.5",
                     msg.role === 'user'
                       ? "bg-blue-600 text-white rounded-tr-sm"
-                      : "bg-gray-100 text-gray-800 rounded-tl-sm"
+                      : isDark ? "bg-[#292a2d] text-gray-100 rounded-tl-sm" : "bg-gray-100 text-gray-800 rounded-tl-sm"
                   )}
                 >
                   {msg.image && (
                     <img src={msg.image} alt="Uploaded" className="max-w-full rounded-lg mb-2 max-h-48 object-contain" />
                   )}
                   {msg.role === 'model' ? (
-                    <div className="prose prose-sm max-w-none prose-p:leading-relaxed prose-pre:bg-gray-800 prose-pre:text-gray-100">
+                    <div className={cn("prose prose-sm max-w-none prose-p:leading-relaxed", isDark ? "prose-invert" : "prose-pre:bg-gray-800 prose-pre:text-gray-100")}>
                       <Markdown>{msg.text}</Markdown>
                     </div>
                   ) : (
@@ -415,13 +418,15 @@ export function AIPanel({ onClose, currentUrl, initialQuery, onClearInitialQuery
             <div ref={messagesEndRef} />
           </div>
 
-          <div className="p-3 border-t border-gray-200 bg-white">
+          <div className={cn("p-3 border-t", isDark ? "border-white/10 bg-[#202124]" : "border-gray-200 bg-white")}>
             <div className="flex items-center gap-2 mb-3 px-1 overflow-x-auto pb-1 scrollbar-hide">
               <button
                 onClick={() => { setUseSearch(!useSearch); setUseMaps(false); }}
                 className={cn(
                   "flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium transition-colors whitespace-nowrap border",
-                  useSearch ? "bg-blue-50 text-blue-700 border-blue-200" : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"
+                  useSearch
+                    ? isDark ? "bg-blue-500/20 text-blue-300 border-blue-500/30" : "bg-blue-50 text-blue-700 border-blue-200"
+                    : isDark ? "bg-[#292a2d] text-gray-300 border-white/10 hover:bg-white/10" : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"
                 )}
               >
                 <Search className="w-3 h-3" />
@@ -431,7 +436,9 @@ export function AIPanel({ onClose, currentUrl, initialQuery, onClearInitialQuery
                 onClick={() => { setUseMaps(!useMaps); setUseSearch(false); }}
                 className={cn(
                   "flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium transition-colors whitespace-nowrap border",
-                  useMaps ? "bg-green-50 text-green-700 border-green-200" : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"
+                  useMaps
+                    ? isDark ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/30" : "bg-green-50 text-green-700 border-green-200"
+                    : isDark ? "bg-[#292a2d] text-gray-300 border-white/10 hover:bg-white/10" : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"
                 )}
               >
                 <MapPin className="w-3 h-3" />
@@ -441,7 +448,9 @@ export function AIPanel({ onClose, currentUrl, initialQuery, onClearInitialQuery
                 onClick={() => setUseUrlContext(!useUrlContext)}
                 className={cn(
                   "flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium transition-colors whitespace-nowrap border",
-                  useUrlContext ? "bg-purple-50 text-purple-700 border-purple-200" : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"
+                  useUrlContext
+                    ? isDark ? "bg-purple-500/20 text-purple-300 border-purple-500/30" : "bg-purple-50 text-purple-700 border-purple-200"
+                    : isDark ? "bg-[#292a2d] text-gray-300 border-white/10 hover:bg-white/10" : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"
                 )}
               >
                 <Globe className="w-3 h-3" />
@@ -461,11 +470,11 @@ export function AIPanel({ onClose, currentUrl, initialQuery, onClearInitialQuery
               </div>
             )}
 
-            <form onSubmit={handleSubmit} className="relative flex items-end gap-2 bg-gray-50 rounded-2xl border border-gray-200 p-1 focus-within:border-blue-400 focus-within:ring-1 focus-within:ring-blue-400 transition-all">
+            <form onSubmit={handleSubmit} className={cn("relative flex items-end gap-2 rounded-2xl border p-1 focus-within:border-blue-400 focus-within:ring-1 focus-within:ring-blue-400 transition-all", isDark ? "bg-[#292a2d] border-white/10" : "bg-gray-50 border-gray-200")}>
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="p-2.5 rounded-full hover:bg-gray-200 text-gray-500 transition-colors shrink-0"
+                className={cn("p-2.5 rounded-full transition-colors shrink-0", isDark ? "hover:bg-white/10 text-gray-400" : "hover:bg-gray-200 text-gray-500")}
               >
                 <ImageIcon className="w-5 h-5" />
               </button>
@@ -492,7 +501,7 @@ export function AIPanel({ onClose, currentUrl, initialQuery, onClearInitialQuery
                   }
                 }}
                 placeholder={isListening ? "Listening..." : "Ask Gemini..."}
-                className="flex-1 max-h-32 min-h-[20px] py-2.5 bg-transparent outline-none resize-none text-sm text-gray-800 placeholder-gray-500 overflow-y-auto"
+                className={cn("flex-1 max-h-32 min-h-[20px] py-2.5 bg-transparent outline-none resize-none text-sm overflow-y-auto", isDark ? "text-gray-100 placeholder-gray-400" : "text-gray-800 placeholder-gray-500")}
                 rows={1}
               />
 

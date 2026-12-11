@@ -1,0 +1,36 @@
+{
+  "rules": {
+    "liveMatches": {
+      "$matchId": {
+        ".read": "auth != null",
+        ".write": false
+      }
+    },
+    "presence": {
+      "$matchId": {
+        "$uid": {
+          ".read": "auth != null",
+          ".write": "auth != null && auth.uid === $uid",
+          ".validate": "newData.hasChildren(['isOnline', 'lastSeenAt'])"
+        }
+      }
+    },
+    "status": {
+      "$uid": {
+        ".read": "auth != null",
+        "connections": {
+          "$connectionId": {
+            ".write": "auth != null && auth.uid === $uid",
+            ".validate": "newData.hasChildren(['state', 'tabId', 'updatedAt']) && (newData.child('state').val() === 'online' || newData.child('state').val() === 'in_game')"
+          }
+        },
+        "lastSeen": {
+          ".write": "auth != null && auth.uid === $uid"
+        },
+        "state": {
+          ".write": "auth != null && auth.uid === $uid && (newData.val() === 'online' || newData.val() === 'in_game' || newData.val() === 'offline')"
+        }
+      }
+    }
+  }
+}

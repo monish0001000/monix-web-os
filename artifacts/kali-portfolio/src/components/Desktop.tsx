@@ -104,6 +104,7 @@ export default function Desktop() {
   const [selectedIcon, setSelectedIcon] = useState<string | null>(null);
   const [isMobile, setIsMobile] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [arrangeVersion, setArrangeVersion] = useState(0);
   const [showGamesTip, setShowGamesTip] = useState(false);
   const [selectionBox, setSelectionBox] = useState<SelectionBox>({
     startX: 0, startY: 0, endX: 0, endY: 0, isVisible: false,
@@ -297,6 +298,7 @@ export default function Desktop() {
 
   const handleRefresh = useCallback(() => {
     setIsRefreshing(true);
+    setArrangeVersion((v) => v + 1);
     setTimeout(() => setIsRefreshing(false), 350);
   }, []);
 
@@ -417,7 +419,7 @@ export default function Desktop() {
   };
 
   return (
-    <div className="w-full h-screen flex flex-col overflow-hidden bg-black text-white">
+    <div className="w-full h-full flex flex-col overflow-hidden bg-black text-white">
       <main
         ref={desktopRef}
         className="flex-1 relative overflow-hidden select-none"
@@ -452,7 +454,7 @@ export default function Desktop() {
             transformOrigin: "center center",
             position: "absolute",
             inset: 0,
-            pointerEvents: isRefreshing ? "none" : "auto",
+            pointerEvents: "none",
           }}
         >
           <DesktopIcons
@@ -461,6 +463,7 @@ export default function Desktop() {
             onSelectIcon={setSelectedIcon}
             dragConstraintsRef={desktopRef}
             onLongPress={(x, y) => setContextMenu({ x, y })}
+            arrangeVersion={arrangeVersion}
           />
         </div>
       </div>
@@ -833,6 +836,7 @@ export default function Desktop() {
             onOpenWindow={handleOpenWindow}
             onOpenWallpaperPicker={() => handleOpenWindow("wallpaperpicker")}
             onRefresh={handleRefresh}
+            onArrangeIcons={() => setArrangeVersion((v) => v + 1)}
           />
         )}
       </AnimatePresence>

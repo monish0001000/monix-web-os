@@ -1,5 +1,10 @@
 import { Router, type Request, type Response } from "express";
-import { fetchLiveGoogleResults, renderGoogleSearchHtml } from "./googleSearchService";
+import {
+  fetchGoogleSuggest,
+  fetchLiveGoogleResults,
+  renderGoogleSearchHtml,
+  type SearchCategory,
+} from "./googleSearchService";
 
 const proxyRouter = Router();
 
@@ -12,20 +17,60 @@ const GOOGLE_CONSENT_COOKIE =
   "CONSENT=YES+cb.20210720-07-p0.en+FX+410; SOCS=CAESHAgBEhJnd3NfMjAyMzA4MTAtMF9SQzIaAmVuIAEaBgiAo_CmBg";
 
 /**
- * Strips dangerous/blocking headers from remote site responses
- * so it can be rendered securely within the Web-OS iframe.
+ * Inspect upstream X-Frame-Options and CSP frame-ancestors without stripping them.
  */
-function sanitizeResponseHeaders(res: Response, remoteHeaders: Headers) {
+export function evaluateFramePolicy(headers: Headers): {
+  embeddable: boolean;
+  reason?: string;
+  xFrameOptions?: string;
+  cspFrameAncestors?: string;
+} {
+  const xfo = (headers.get("x-frame-options") || "").trim();
+  const csp = (headers.get("content-security-policy") || "").trim();
+
+  if (xfo) {
+    const upper = xfo.toUpperCase();
+    if (upper.includes("DENY") || upper.includes("SAMEORIGIN")) {
+      return {
+        embeddable: false,
+        reason: `Blocked by X-Frame-Options: ${xfo}`,
+        xFrameOptions: xfo,
+      };
+    }
+  }
+
+  if (csp) {
+    const match = csp.match(/frame-ancestors\s+([^;]+)/i);
+    if (match) {
+      const directive = match[1].trim();
+      const tokens = directive.toLowerCase().split(/\s+/);
+      if (!tokens.includes("*")) {
+        return {
+          embeddable: false,
+          reason: `Blocked by Content-Security-Policy: frame-ancestors ${directive}`,
+          cspFrameAncestors: directive,
+        };
+      }
+    }
+  }
+
+  return { embeddable: true, xFrameOptions: xfo || undefined };
+}
+
+/**
+ * Forward upstream response headers while preserving security policies
+ * (X-Frame-Options, Content-Security-Policy, HSTS). Only transport-level
+ * encoding headers are omitted because fetch() decompresses automatically.
+ */
+function forwardResponseHeaders(res: Response, remoteHeaders: Headers, isHtml: boolean) {
+  const wasEncoded = remoteHeaders.has("content-encoding");
   const skipHeaders = new Set([
-    "x-frame-options",
-    "content-security-policy",
-    "content-security-policy-report-only",
-    "frame-options",
-    "strict-transport-security",
-    "content-encoding", // fetch decompresses automatically
-    "content-length",
+    "content-encoding",
     "transfer-encoding",
   ]);
+  if (isHtml || wasEncoded) {
+    skipHeaders.add("content-length");
+  }
 
   remoteHeaders.forEach((val, key) => {
     const lower = key.toLowerCase();
@@ -37,12 +82,6 @@ function sanitizeResponseHeaders(res: Response, remoteHeaders: Headers) {
       }
     }
   });
-
-  // Ensure iframe embedding is completely permitted in Monix OS
-  res.setHeader("X-Frame-Options", "ALLOWALL");
-  res.setHeader("Access-Control-Allow-Origin", "*");
-  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "*");
 }
 
 /**
@@ -57,11 +96,6 @@ function injectBrowserBridge(html: string, originalUrl: string): string {
 <base href="${baseUrl}">
 <script>
 (function() {
-  // Neutralize common top-level frame-busting scripts
-  try {
-    Object.defineProperty(window, 'top', { get: function() { return window.self; } });
-  } catch(e) {}
-
   function notifyParent() {
     try {
       window.parent.postMessage({
@@ -193,8 +227,8 @@ function generateErrorPage(targetUrl: string, errorMsg: string): string {
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      background: #0d0e12;
-      color: #e2e8f0;
+      background: #f8fafc;
+      color: #0f172a;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       display: flex;
       align-items: center;
@@ -205,36 +239,37 @@ function generateErrorPage(targetUrl: string, errorMsg: string): string {
     .card {
       max-width: 540px;
       width: 100%;
-      background: #161821;
-      border: 1px solid rgba(0, 240, 255, 0.2);
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
       border-radius: 14px;
       padding: 32px;
-      box-shadow: 0 12px 40px rgba(0,0,0,0.6);
+      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.08);
       text-align: center;
     }
     .icon {
-      font-size: 48px;
+      display: flex;
+      justify-content: center;
       margin-bottom: 16px;
-      color: #00f0ff;
+      color: #2563eb;
     }
     h1 {
       font-size: 20px;
       font-weight: 600;
-      color: #fff;
+      color: #0f172a;
       margin-bottom: 8px;
     }
     p {
       font-size: 13px;
-      color: #94a3b8;
+      color: #475569;
       line-height: 1.5;
       margin-bottom: 20px;
       word-break: break-all;
     }
     .badge {
       display: inline-block;
-      background: rgba(244, 63, 94, 0.15);
-      color: #f43f5e;
-      border: 1px solid rgba(244, 63, 94, 0.3);
+      background: #fef2f2;
+      color: #dc2626;
+      border: 1px solid #fecaca;
       padding: 4px 10px;
       border-radius: 6px;
       font-size: 12px;
@@ -258,34 +293,37 @@ function generateErrorPage(targetUrl: string, errorMsg: string): string {
       transition: all 0.2s ease;
     }
     .btn-primary {
-      background: #00f0ff;
-      color: #000;
+      background: #2563eb;
+      color: #ffffff;
       font-weight: 600;
     }
     .btn-primary:hover {
-      background: #38bdf8;
-      box-shadow: 0 0 15px rgba(0,240,255,0.4);
+      background: #1d4ed8;
     }
     .btn-secondary {
-      background: rgba(255,255,255,0.06);
-      color: #cbd5e1;
-      border: 1px solid rgba(255,255,255,0.12);
+      background: #f1f5f9;
+      color: #334155;
+      border: 1px solid #e2e8f0;
     }
     .btn-secondary:hover {
-      background: rgba(255,255,255,0.12);
-      color: #fff;
+      background: #e2e8f0;
+      color: #0f172a;
     }
   </style>
 </head>
 <body>
   <div class="card">
-    <div class="icon">🌐</div>
+    <div class="icon">
+      <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+      </svg>
+    </div>
     <h1>Site Unreachable in Web-OS Sandbox</h1>
     <p>Target: <strong>${targetUrl}</strong></p>
     <div class="badge">${errorMsg}</div>
     <div class="actions">
-      <button class="btn btn-primary" onclick="window.open('${targetUrl}', '_blank')">
-        Open in Real Host Browser ↗
+      <button class="btn btn-primary" onclick="window.open('${targetUrl}', '_blank', 'noopener,noreferrer')">
+        Open in New Tab
       </button>
       <button class="btn btn-secondary" onclick="window.location.reload()">
         Retry Connection
@@ -295,6 +333,11 @@ function generateErrorPage(targetUrl: string, errorMsg: string): string {
       </button>
     </div>
   </div>
+  <script>
+    try {
+      window.parent.postMessage({ type: 'monix-browser-ready', url: '${targetUrl}' }, '*');
+    } catch (e) {}
+  </script>
 </body>
 </html>`;
 }
@@ -334,14 +377,17 @@ proxyRouter.get("/proxy", async (req: Request, res: Response): Promise<void> => 
       parsedUrl.pathname.startsWith("/search") ||
       parsedUrl.searchParams.has("q"));
 
-  // If this is a Google Search query, serve authentic live Google search results
+  // If this is a Google Search query, serve authentic Google Custom Search results
   // completely bypassing Google's 429 bot block / captcha
   if (isGoogleSearch && parsedUrl.searchParams.has("q")) {
     const query = parsedUrl.searchParams.get("q") || "";
     if (query.trim()) {
       const page = Math.floor(parseInt(parsedUrl.searchParams.get("start") || "0", 10) / 10) + 1;
+      const tbm = parsedUrl.searchParams.get("tbm");
+      const searchType: SearchCategory =
+        tbm === "isch" ? "images" : tbm === "vid" ? "videos" : tbm === "nws" ? "news" : "all";
       try {
-        const searchData = await fetchLiveGoogleResults(query.trim(), page);
+        const searchData = await fetchLiveGoogleResults(query.trim(), page, searchType);
         const searchHtml = renderGoogleSearchHtml(searchData, targetUrl);
         res.setHeader("Content-Type", "text/html; charset=utf-8");
         res.setHeader("X-Frame-Options", "ALLOWALL");
@@ -350,7 +396,7 @@ proxyRouter.get("/proxy", async (req: Request, res: Response): Promise<void> => 
         res.send(searchHtml);
         return;
       } catch (searchErr) {
-        console.error("[Proxy] Live search error, falling back to direct fetch:", searchErr);
+        console.error("[Proxy] Live search error:", searchErr);
       }
     }
   }
@@ -389,13 +435,26 @@ proxyRouter.get("/proxy", async (req: Request, res: Response): Promise<void> => 
 
     clearTimeout(timeout);
 
-    // Sanitize headers to strip frame blockers
-    sanitizeResponseHeaders(res, remoteRes.headers);
-    res.status(remoteRes.status);
+    const framePolicy = evaluateFramePolicy(remoteRes.headers);
+    if (!framePolicy.embeddable) {
+      res.status(403).setHeader("Content-Type", "text/html; charset=utf-8");
+      res.send(
+        generateErrorPage(
+          remoteRes.url || parsedUrl.toString(),
+          framePolicy.reason || "Site restricts iframe embedding"
+        )
+      );
+      return;
+    }
 
     const contentType = remoteRes.headers.get("content-type") || "";
+    const isHtml = contentType.includes("text/html");
 
-    if (contentType.includes("text/html")) {
+    // Preserve upstream security headers (X-Frame-Options, CSP, HSTS)
+    forwardResponseHeaders(res, remoteRes.headers, isHtml);
+    res.status(remoteRes.status);
+
+    if (isHtml) {
       const htmlText = await remoteRes.text();
       const injectedHtml = injectBrowserBridge(htmlText, remoteRes.url || parsedUrl.toString());
       res.setHeader("Content-Type", "text/html; charset=utf-8");
@@ -413,6 +472,57 @@ proxyRouter.get("/proxy", async (req: Request, res: Response): Promise<void> => 
   }
 });
 
+// ── GET /api/frame-check?url=... (Check X-Frame-Options & CSP without stripping) ──
+proxyRouter.get("/frame-check", async (req: Request, res: Response): Promise<void> => {
+  const targetUrl = (req.query.url as string) || "";
+  if (!targetUrl) {
+    res.status(400).json({ embeddable: false, reason: "Missing 'url' query parameter." });
+    return;
+  }
+
+  let parsedUrl: URL;
+  try {
+    const normalized = /^https?:\/\//i.test(targetUrl) ? targetUrl : `https://${targetUrl}`;
+    parsedUrl = new URL(normalized);
+    if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
+      res.status(400).json({ embeddable: false, reason: "Only HTTP/HTTPS URLs are supported." });
+      return;
+    }
+  } catch {
+    res.status(400).json({ embeddable: false, reason: "Invalid URL format." });
+    return;
+  }
+
+  try {
+    let remoteRes = await fetch(parsedUrl.toString(), {
+      method: "HEAD",
+      headers: { "User-Agent": BROWSER_UA },
+      redirect: "follow",
+      signal: AbortSignal.timeout(5000),
+    });
+    if (remoteRes.status === 405 || remoteRes.status === 501) {
+      remoteRes = await fetch(parsedUrl.toString(), {
+        method: "GET",
+        headers: { "User-Agent": BROWSER_UA },
+        redirect: "follow",
+        signal: AbortSignal.timeout(5000),
+      });
+    }
+    const policy = evaluateFramePolicy(remoteRes.headers);
+    res.setHeader("Cache-Control", "public, max-age=120");
+    res.json({
+      ...policy,
+      status: remoteRes.status,
+      finalUrl: remoteRes.url || parsedUrl.toString(),
+    });
+  } catch (err: any) {
+    res.json({
+      embeddable: true,
+      reason: err?.message || "Header check inconclusive",
+    });
+  }
+});
+
 // ── GET /api/search?q=... (JSON Search API for Monix Browser) ───────────────
 proxyRouter.get("/search", async (req: Request, res: Response): Promise<void> => {
   const query = (req.query.q as string) || "";
@@ -421,12 +531,44 @@ proxyRouter.get("/search", async (req: Request, res: Response): Promise<void> =>
     return;
   }
   const page = parseInt((req.query.page as string) || "1", 10);
+  const rawType = (req.query.type as string) || "all";
+  const searchType: SearchCategory =
+    rawType === "images" || rawType === "videos" || rawType === "news" ? rawType : "all";
   try {
-    const searchData = await fetchLiveGoogleResults(query.trim(), page);
+    const searchData = await fetchLiveGoogleResults(query.trim(), page, searchType);
     res.setHeader("Cache-Control", "public, max-age=180, stale-while-revalidate=600");
     res.json(searchData);
   } catch (err: any) {
-    res.status(500).json({ error: err?.message || "Search failed" });
+    res.status(500).json({
+      query: query.trim(),
+      page,
+      type: searchType,
+      results: [],
+      related: [],
+      totalCount: 0,
+      timeSec: "0.00",
+      provider: "google-cse",
+      providerLabel: "Google Custom Search API",
+      configured: true,
+      errorCode: "NETWORK_ERROR",
+      errorMessage: err?.message || "Failed to reach Google Custom Search API",
+    });
+  }
+});
+
+// ── GET /api/suggest?q=... (Google Autocomplete Suggestions) ────────────────
+proxyRouter.get("/suggest", async (req: Request, res: Response): Promise<void> => {
+  const query = ((req.query.q as string) || "").trim();
+  if (!query) {
+    res.json({ query: "", suggestions: [] });
+    return;
+  }
+  try {
+    const suggestions = await fetchGoogleSuggest(query);
+    res.setHeader("Cache-Control", "public, max-age=120");
+    res.json({ query, suggestions });
+  } catch {
+    res.json({ query, suggestions: [] });
   }
 });
 

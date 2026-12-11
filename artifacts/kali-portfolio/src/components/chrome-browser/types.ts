@@ -1,3 +1,17 @@
+export type BrowserTheme = 'light' | 'dark';
+export type SearchEngine = 'google' | 'duckduckgo' | 'bing';
+
+export interface BrowserPreferences {
+  theme: BrowserTheme;
+  searchEngine: SearchEngine;
+  homePage: string;
+  showBookmarksBar: boolean;
+  defaultMode: 'proxy' | 'direct';
+  askSaveLocation: boolean;
+  googleCseKey?: string;
+  googleCseCx?: string;
+}
+
 export interface Tab {
   id: string;
   title: string;
@@ -21,10 +35,18 @@ export interface Message {
 export interface Download {
   id: string;
   filename: string;
-  progress: number;
-  status: 'downloading' | 'completed' | 'failed';
+  progress: number; // 0-100, or -1 when total size is unknown during streaming
+  status: 'downloading' | 'completed' | 'failed' | 'cancelled';
   url?: string;
+  sourceUrl?: string;
   size?: string;
+  receivedBytes?: number;
+  totalBytes?: number;
+  speedBps?: number;
+  mimeType?: string;
+  method?: 'stream-blob' | 'fs-access' | 'browser-direct';
+  note?: string;
+  error?: string;
   timestamp?: number;
 }
 
@@ -49,4 +71,13 @@ export interface Bookmark {
   title: string;
   url: string;
   icon?: string;
+  folder?: string;
+}
+
+export interface OmniboxSuggestion {
+  id: string;
+  text: string;
+  url: string;
+  kind: 'search' | 'url' | 'history' | 'bookmark';
+  subtitle?: string;
 }

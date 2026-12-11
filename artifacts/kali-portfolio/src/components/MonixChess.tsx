@@ -23,9 +23,43 @@ import {
   ChevronDown,
   ChevronUp,
   Search,
+  Users,
+  Swords,
   X,
+  Wifi,
+  WifiOff,
+  Handshake,
+  Loader2,
+  Globe,
+  ShieldAlert,
 } from "lucide-react";
 import AIWorker from "./chess.worker?worker";
+import { ChessMatchService } from "../lib/chess/matchService";
+import type { ChessTermination, ChessGameResult, ChessWinner, ChessPlayerInfo } from "../lib/chess/types";
+import ChessAuthPill from "./chess/ChessAuthPill";
+import PlayerProfileModal from "./chess/PlayerProfileModal";
+import { useChessAuth } from "@/lib/chess/auth/useChessAuth";
+import ChessFriendsPanel from "./chess/ChessFriendsPanel";
+import ChallengeModal from "./chess/ChallengeModal";
+import OutgoingChallengeCard from "./chess/OutgoingChallengeCard";
+import IncomingInvitationCard from "./chess/IncomingInvitationCard";
+import MatchReadyOverlay from "./chess/MatchReadyOverlay";
+import TimeControlSelector from "./chess/TimeControlSelector";
+import { useChessTheme } from "./chess/chessTheme";
+import {
+  getChessChallengeService,
+  getChessMultiplayerService,
+  getChessMatchmakingService,
+  getChessPresenceService,
+  computeLiveClocks,
+  ALLOWED_TIME_CONTROLS,
+  TIME_CONTROL_DESCRIPTIONS,
+  ChessChallenge,
+  ChessMatch,
+  FriendPresence,
+  TimeControl,
+  ChessUserIdentity,
+} from "@/lib/chess";
 
 // ─── Theme System ────────────────────────────────────────────────────────────────
 type Theme = "dark" | "light";
@@ -83,87 +117,87 @@ interface ThemeConfig {
 }
 
 const DARK_THEME: ThemeConfig = {
-  bg: "#050505",
-  surface: "#0a0a14",
-  surfaceBorder: "#1a1a2e",
-  panel: "#080810",
-  textPrimary: "#e0f0ff",
-  textSecondary: "#7090b0",
-  textMuted: "#304050",
-  textAccent: "#00e5ff",
-  squareLight: "#0d2233",
-  squareDark: "#071525",
-  accent: "#00e5ff",
-  accentDim: "#005566",
-  accentBg: "rgba(0,229,255,0.08)",
-  accentBorder: "rgba(0,229,255,0.5)",
-  accentText: "#00e5ff",
-  accentHover: "rgba(0,229,255,0.15)",
-  enemy: "#ff0080",
-  enemyBg: "rgba(255,0,128,0.08)",
-  ctrlBorder: "#1e2a35",
-  ctrlText: "#607080",
-  ctrlHoverBorder: "#00e5ff88",
-  ctrlHoverText: "#00e5ff",
-  wFill: "#ddeeff",
-  wStroke: "#00e5ff",
-  bFill: "#100820",
-  bStroke: "#ff0080",
-  selectedBg: "rgba(0,229,255,0.25)",
-  selectedBorder: "rgba(0,229,255,0.7)",
-  legalDot: "rgba(0,229,255,0.65)",
-  legalCapture: "rgba(0,229,255,0.55)",
-  hintFrom: "rgba(255,200,0,0.3)",
-  hintTo: "rgba(255,200,0,0.2)",
-  lastMoveBg: "rgba(255,160,0,0.22)",
-  lastMoveBorder: "rgba(255,160,0,0.6)",
-  checkBg: "rgba(255,40,40,0.4)",
-  checkBorder: "#ff2222",
-  gridLine: "rgba(0,229,255,0.03)",
-  timerActive: "#00e5ff",
-  timerInactive: "#203040",
+  bg: "#161512",
+  surface: "#262522",
+  surfaceBorder: "#3d3b36",
+  panel: "#21201d",
+  textPrimary: "#f8fafc",
+  textSecondary: "#cbd5e1",
+  textMuted: "#94a3b8",
+  textAccent: "#a3d160",
+  squareLight: "#eeeed2",
+  squareDark: "#769656",
+  accent: "#81b64c",
+  accentDim: "#4e702d",
+  accentBg: "rgba(129, 182, 76, 0.16)",
+  accentBorder: "rgba(129, 182, 76, 0.45)",
+  accentText: "#a3d160",
+  accentHover: "rgba(129, 182, 76, 0.24)",
+  enemy: "#e2e8f0",
+  enemyBg: "rgba(255, 255, 255, 0.06)",
+  ctrlBorder: "#3d3b36",
+  ctrlText: "#cbd5e1",
+  ctrlHoverBorder: "#81b64c",
+  ctrlHoverText: "#a3d160",
+  wFill: "#ffffff",
+  wStroke: "#1e293b",
+  bFill: "#1e293b",
+  bStroke: "#0f172a",
+  selectedBg: "rgba(246, 246, 105, 0.68)",
+  selectedBorder: "rgba(234, 179, 8, 0.85)",
+  legalDot: "rgba(0, 0, 0, 0.22)",
+  legalCapture: "rgba(0, 0, 0, 0.30)",
+  hintFrom: "rgba(255, 200, 0, 0.35)",
+  hintTo: "rgba(255, 200, 0, 0.22)",
+  lastMoveBg: "rgba(246, 246, 105, 0.45)",
+  lastMoveBorder: "rgba(234, 179, 8, 0.65)",
+  checkBg: "rgba(239, 68, 68, 0.62)",
+  checkBorder: "#ef4444",
+  gridLine: "rgba(255, 255, 255, 0.02)",
+  timerActive: "#a3d160",
+  timerInactive: "#64748b",
 };
 
 const LIGHT_THEME: ThemeConfig = {
-  bg: "#f0f2f5",
+  bg: "#f4f3ef",
   surface: "#ffffff",
-  surfaceBorder: "#dde3ec",
+  surfaceBorder: "#e2e8f0",
   panel: "#f8fafc",
-  textPrimary: "#1a2535",
-  textSecondary: "#4a6080",
-  textMuted: "#a0b0c0",
-  textAccent: "#1a7fcc",
-  squareLight: "#e8eff7",
-  squareDark: "#b0c8de",
-  accent: "#1a7fcc",
-  accentDim: "#c0daf0",
-  accentBg: "rgba(26,127,204,0.08)",
-  accentBorder: "rgba(26,127,204,0.45)",
-  accentText: "#1a7fcc",
-  accentHover: "rgba(26,127,204,0.14)",
-  enemy: "#1a2535",
-  enemyBg: "rgba(26,37,53,0.07)",
-  ctrlBorder: "#ccd6e0",
-  ctrlText: "#607080",
-  ctrlHoverBorder: "#1a7fcc",
-  ctrlHoverText: "#1a7fcc",
-  wFill: "#f5f8ff",
-  wStroke: "#1a7fcc",
-  bFill: "#1a2535",
-  bStroke: "#0a1220",
-  selectedBg: "rgba(26,127,204,0.2)",
-  selectedBorder: "rgba(26,127,204,0.7)",
-  legalDot: "rgba(26,127,204,0.55)",
-  legalCapture: "rgba(26,127,204,0.5)",
-  hintFrom: "rgba(220,150,0,0.25)",
-  hintTo: "rgba(220,150,0,0.15)",
-  lastMoveBg: "rgba(200,130,0,0.18)",
-  lastMoveBorder: "rgba(200,130,0,0.55)",
-  checkBg: "rgba(220,40,40,0.25)",
-  checkBorder: "#cc2222",
-  gridLine: "rgba(0,0,0,0.03)",
-  timerActive: "#1a7fcc",
-  timerInactive: "#c8d8e8",
+  textPrimary: "#1e293b",
+  textSecondary: "#475569",
+  textMuted: "#64748b",
+  textAccent: "#15803d",
+  squareLight: "#eeeed2",
+  squareDark: "#769656",
+  accent: "#16a34a",
+  accentDim: "#bbf7d0",
+  accentBg: "rgba(22, 163, 74, 0.10)",
+  accentBorder: "rgba(22, 163, 74, 0.40)",
+  accentText: "#15803d",
+  accentHover: "rgba(22, 163, 74, 0.16)",
+  enemy: "#1e293b",
+  enemyBg: "rgba(30, 41, 59, 0.06)",
+  ctrlBorder: "#cbd5e1",
+  ctrlText: "#475569",
+  ctrlHoverBorder: "#16a34a",
+  ctrlHoverText: "#15803d",
+  wFill: "#ffffff",
+  wStroke: "#1e293b",
+  bFill: "#1e293b",
+  bStroke: "#0f172a",
+  selectedBg: "rgba(246, 246, 105, 0.72)",
+  selectedBorder: "rgba(202, 138, 4, 0.85)",
+  legalDot: "rgba(0, 0, 0, 0.18)",
+  legalCapture: "rgba(0, 0, 0, 0.28)",
+  hintFrom: "rgba(234, 179, 8, 0.35)",
+  hintTo: "rgba(234, 179, 8, 0.22)",
+  lastMoveBg: "rgba(246, 246, 105, 0.48)",
+  lastMoveBorder: "rgba(202, 138, 4, 0.65)",
+  checkBg: "rgba(239, 68, 68, 0.55)",
+  checkBorder: "#dc2626",
+  gridLine: "rgba(0, 0, 0, 0.02)",
+  timerActive: "#15803d",
+  timerInactive: "#64748b",
 };
 
 // ─── SVG Piece renderer — memoized & theme-aware ─────────────────────────────
@@ -345,7 +379,7 @@ const DIFFICULTIES = [
 ];
 
 
-type GameMode = "pve" | "pvp";
+type GameMode = "pve" | "pvp" | "online";
 type PlayerColor = "w" | "b";
 type GamePhase = "setup" | "playing" | "over" | "review";
 
@@ -355,7 +389,7 @@ interface GameState {
   playerColor: PlayerColor;
   diffIdx: number;
   winner: string | null;
-  endReason: "checkmate" | "stalemate" | "draw" | "resign" | null;
+  endReason: "checkmate" | "stalemate" | "draw" | "resign" | "timeout" | null;
 }
 
 // ─── Tooltip wrapper ──────────────────────────────────────────────────────────
@@ -483,8 +517,10 @@ const BoardSquare = memo(function BoardSquare({
       {/* Piece */}
       {piece && (
         <div
-          className="absolute inset-[4%] select-none"
-          style={{ opacity: isDragFrom ? 0.4 : 1, cursor: "grab", transition: "opacity 0.1s" }}
+          className={`absolute inset-[4%] select-none transition-transform duration-150 ease-out ${
+            isSelected ? "scale-110 -translate-y-0.5" : isLastMoveTo ? "scale-[1.03]" : "hover:scale-[1.04]"
+          }`}
+          style={{ opacity: isDragFrom ? 0.4 : 1, cursor: "grab", transition: "opacity 0.1s, transform 0.15s ease-out" }}
           draggable
           onDragStart={onDragStart}
           onDragEnd={onDragEnd}
@@ -507,8 +543,74 @@ interface ReviewSnap {
 }
 
 // ─── Main Component ───────────────────────────────────────────────────────────
-export default function MonixChess() {
-  const [theme, setTheme] = useState<Theme>("dark");
+export interface MonixChessProps {
+  onOpenDashboard?: () => void;
+  playerUid?: string;
+  playerDisplayName?: string;
+  launchRequest?: { mode: "online" | "pve" | "pvp"; timeControl?: TimeControl; nonce: number } | null;
+  challengeTargetRequest?: { friend: FriendPresence; nonce: number } | null;
+}
+
+function getOrCreateGuestId(fallbackUid: string): string {
+  if (typeof localStorage === "undefined") return fallbackUid;
+  const existing = localStorage.getItem("monix_chess_guest_id");
+  if (existing) return existing;
+  const created = fallbackUid === "user_monish"
+    ? `guest_${Math.random().toString(36).slice(2, 8)}`
+    : fallbackUid;
+  try {
+    localStorage.setItem("monix_chess_guest_id", created);
+  } catch {}
+  return created;
+}
+
+export default function MonixChess({
+  onOpenDashboard,
+  playerUid = "user_monish",
+  playerDisplayName = "Monish",
+  launchRequest = null,
+  challengeTargetRequest = null,
+}: MonixChessProps = {}) {
+  const { themeMode: theme, setThemeMode: setTheme } = useChessTheme();
+  const { user, profile, authState, isConfigured: isFirebaseConfigured, initialize: initializeAuth } = useChessAuth();
+  const [showProfileModal, setShowProfileModal] = useState(false);
+
+  useEffect(() => {
+    const unsub = initializeAuth();
+    return unsub;
+  }, [initializeAuth]);
+
+  const guestUid = useMemo(() => getOrCreateGuestId(playerUid), [playerUid]);
+  const activeIdentity: ChessUserIdentity = useMemo(() => {
+    if (authState === "authenticated" && profile) {
+      return {
+        id: profile.uid,
+        name: profile.displayName || profile.username,
+        avatar: profile.customAvatarUrl || profile.photoURL || undefined,
+        rating: profile.ratings?.rapid ?? 1500,
+      };
+    }
+    if (user) {
+      return {
+        id: user.uid,
+        name: user.displayName || playerDisplayName,
+        avatar: user.photoURL || undefined,
+        rating: 1500,
+      };
+    }
+    return {
+      id: guestUid,
+      name: playerDisplayName,
+      rating: 1200,
+    };
+  }, [authState, profile, user, guestUid, playerDisplayName]);
+
+  useEffect(() => {
+    if (authState === "authenticated" && profile?.uid) {
+      getChessPresenceService().setActiveUser?.(profile.uid);
+    }
+  }, [authState, profile?.uid]);
+
   const th = theme === "dark" ? DARK_THEME : LIGHT_THEME;
 
   const chessRef = useRef(new Chess());
@@ -526,10 +628,36 @@ export default function MonixChess() {
   const [promotionPending, setPromotionPending] = useState<{ from: Square; to: Square } | null>(null);
   const [showCheckWarning, setShowCheckWarning] = useState(false);
   const [logExpanded, setLogExpanded] = useState(false);
-  const historyRef = useRef<HTMLDivElement>(null);
+  const mobileHistoryRef = useRef<HTMLDivElement>(null);
+  const desktopHistoryRef = useRef<HTMLDivElement>(null);
   const reviewListRef = useRef<HTMLDivElement>(null);
   const aiTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const aiWorker = useRef<Worker | null>(null);
+
+  // ── Online Social, Challenge & Multiplayer State ─────────────────────────
+  const challengeService = useMemo(() => getChessChallengeService(), []);
+  const multiplayerService = useMemo(() => getChessMultiplayerService(), []);
+  const matchmakingService = useMemo(() => getChessMatchmakingService(), []);
+
+  const [showFriendsPanel, setShowFriendsPanel] = useState(false);
+  const [challengeTarget, setChallengeTarget] = useState<FriendPresence | null>(null);
+  const [isSendingChallenge, setIsSendingChallenge] = useState(false);
+  const [challengeError, setChallengeError] = useState<string | null>(null);
+  const [outgoingChallenge, setOutgoingChallenge] = useState<ChessChallenge | null>(null);
+  const [isCancellingChallenge, setIsCancellingChallenge] = useState(false);
+  const [incomingChallenge, setIncomingChallenge] = useState<ChessChallenge | null>(null);
+  const [isRespondingChallenge, setIsRespondingChallenge] = useState(false);
+  const [incomingError, setIncomingError] = useState<string | null>(null);
+
+  const [onlineTimeControl, setOnlineTimeControl] = useState<TimeControl>("10m");
+  const [isSearchingQueue, setIsSearchingQueue] = useState(false);
+  const [activeMatchId, setActiveMatchId] = useState<string | null>(null);
+  const [activeMatch, setActiveMatch] = useState<ChessMatch | null>(null);
+  const [showReadyOverlay, setShowReadyOverlay] = useState(false);
+  const [isSubmittingMove, setIsSubmittingMove] = useState(false);
+  const [onlineError, setOnlineError] = useState<string | null>(null);
+  const [heartbeatTick, setHeartbeatTick] = useState(0);
+  const timeoutClaimedRef = useRef<string | null>(null);
 
   // ── Last-move highlighting ────────────────────────────────────────────────
   const [lastMove, setLastMove] = useState<{ from: Square; to: Square } | null>(null);
@@ -541,7 +669,6 @@ export default function MonixChess() {
   const [reviewIdx, setReviewIdx] = useState(-1);
   const reviewInitialFen = useRef<string>("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
 
-
   useEffect(() => {
     return () => {
       if (aiWorker.current) aiWorker.current.terminate();
@@ -552,6 +679,9 @@ export default function MonixChess() {
   const [timers, setTimers] = useState({ w: 600, b: 600 }); // 10 min each
   const timerIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
+  const matchStartTimeRef = useRef<number>(Date.now());
+  const isMatchRecordedRef = useRef<boolean>(false);
+
   const [gameState, setGameState] = useState<GameState>({
     phase: "setup",
     mode: "pve",
@@ -561,9 +691,165 @@ export default function MonixChess() {
     endReason: null,
   });
 
+  const buildReviewSnaps = useCallback(() => {
+    const verboseHistory = chess.history({ verbose: true });
+    const snaps: ReviewSnap[] = [];
+    const replayGame = new Chess();
+    for (const m of verboseHistory) {
+      replayGame.move(m);
+      snaps.push({
+        fen: replayGame.fen(),
+        san: m.san,
+        moveFrom: m.from as Square,
+        moveTo: m.to as Square,
+        capturedBy: m.captured ? (m.color as "w" | "b") : null,
+        captured: m.captured ? (m.captured as PieceSymbol) : null,
+      });
+    }
+    setReviewSnaps(snaps);
+    setReviewIdx(snaps.length - 1);
+  }, [chess]);
+
+  const recordMatch = useCallback(
+    (termination: ChessTermination, winnerStr: string | null) => {
+      if (isMatchRecordedRef.current) return;
+      isMatchRecordedRef.current = true;
+
+      const moves = chess.history();
+      const finalFen = chess.fen();
+      const now = Date.now();
+      const matchId = `match_${matchStartTimeRef.current}_${Math.random().toString(36).slice(2, 8)}`;
+
+      const isPlayerWhite = gameState.playerColor === "w";
+      const diff = DIFFICULTIES[gameState.diffIdx];
+      const aiRating = [1100, 1300, 1500, 1700, 1900, 2100, 2300, 2500, 2700][gameState.diffIdx] || 1500;
+
+      const playerInfo: ChessPlayerInfo = {
+        uid: activeIdentity.id,
+        displayName: activeIdentity.name,
+        avatarUrl: activeIdentity.avatar,
+        rating: activeIdentity.rating || 1200,
+      };
+
+      const oppInfo: ChessPlayerInfo =
+        gameState.mode === "pve"
+          ? {
+              uid: `ai_${diff.name.toLowerCase()}`,
+              displayName: `${diff.name} AI`,
+              rating: aiRating,
+            }
+          : {
+              uid: "local_opponent",
+              displayName: "Player 2",
+              rating: 1200,
+            };
+
+      const white = isPlayerWhite ? playerInfo : oppInfo;
+      const black = isPlayerWhite ? oppInfo : playerInfo;
+
+      let result: ChessGameResult = "1/2-1/2";
+      let winner: ChessWinner = "draw";
+      if (winnerStr === "WHITE") {
+        result = "1-0";
+        winner = "white";
+      } else if (winnerStr === "BLACK") {
+        result = "0-1";
+        winner = "black";
+      }
+
+      ChessMatchService.recordCompletedMatch({
+        id: matchId,
+        white,
+        black,
+        result,
+        winner,
+        termination,
+        timeControl: {
+          initialSeconds: 600,
+          incrementSeconds: 0,
+          name: "10 min | Rapid",
+        },
+        moves,
+        finalFen,
+        rated: true,
+        mode: gameState.mode,
+        difficulty: gameState.mode === "pve" ? diff.name : undefined,
+        startedAt: matchStartTimeRef.current || (now - 600000),
+        endedAt: now,
+        participants: [white.uid, black.uid],
+        idempotencyKey: `idemp_${matchId}`,
+      }).catch((err) => console.error("[Chess] Failed to record match:", err));
+    },
+    [chess, gameState.playerColor, gameState.diffIdx, gameState.mode, activeIdentity]
+  );
+
+  const recordedOnlineMatchIdsRef = useRef<Set<string>>(new Set());
+
+  const recordOnlineMatch = useCallback((match: ChessMatch) => {
+    if (!match?.id || recordedOnlineMatchIdsRef.current.has(match.id)) return;
+    recordedOnlineMatchIdsRef.current.add(match.id);
+
+    let result: ChessGameResult = "1/2-1/2";
+    let winner: ChessWinner = "draw";
+    if (match.winner === "w") {
+      result = "1-0";
+      winner = "white";
+    } else if (match.winner === "b") {
+      result = "0-1";
+      winner = "black";
+    }
+
+    const terminationMap: Record<string, ChessTermination> = {
+      checkmate: "checkmate",
+      stalemate: "stalemate",
+      timeout: "timeout",
+      resign: "resignation",
+      resignation: "resignation",
+      agreement: "draw",
+    };
+    const termination: ChessTermination =
+      (match.endReason && terminationMap[match.endReason]) || "draw";
+
+    const tcDesc = TIME_CONTROL_DESCRIPTIONS[match.timeControl];
+    ChessMatchService.recordCompletedMatch({
+      id: match.id,
+      white: {
+        uid: match.whitePlayer.id,
+        displayName: match.whitePlayer.name,
+        avatarUrl: match.whitePlayer.avatar,
+        rating: match.whitePlayer.rating || 1500,
+      },
+      black: {
+        uid: match.blackPlayer.id,
+        displayName: match.blackPlayer.name,
+        avatarUrl: match.blackPlayer.avatar,
+        rating: match.blackPlayer.rating || 1500,
+      },
+      result,
+      winner,
+      termination,
+      timeControl: {
+        initialSeconds: match.timeControlSeconds || 600,
+        incrementSeconds: 0,
+        name: tcDesc ? `${tcDesc.label} | ${tcDesc.mode}` : "10 min | Rapid",
+      },
+      moves: match.moves || [],
+      finalFen: match.fen,
+      rated: true,
+      mode: "online",
+      startedAt: match.startedAt || match.createdAt || Date.now(),
+      endedAt: match.completedAt || Date.now(),
+      participants: match.participants || [match.whitePlayer.id, match.blackPlayer.id],
+      idempotencyKey: `online_${match.id}`,
+    }).catch((err) => {
+      recordedOnlineMatchIdsRef.current.delete(match.id);
+      console.error("[Chess] Failed to record online match:", err);
+    });
+  }, []);
+
   // ── Derived ────────────────────────────────────────────────────────────────
   const diff = DIFFICULTIES[gameState.diffIdx];
-  const isFlipped = gameState.mode === "pve" && gameState.playerColor === "b";
+  const isFlipped = (gameState.mode === "pve" && gameState.playerColor === "b") || (gameState.mode === "online" && gameState.playerColor === "b");
   const files = isFlipped ? ["h","g","f","e","d","c","b","a"] : ["a","b","c","d","e","f","g","h"];
   const ranks = isFlipped ? [1,2,3,4,5,6,7,8] : [8,7,6,5,4,3,2,1];
   const currentTurn = chess.turn();
@@ -576,27 +862,8 @@ export default function MonixChess() {
     try { return new Chess(fen).board(); } catch { return null; }
   }, [gameState.phase, reviewIdx, reviewSnaps]);
 
-  // ── Timer tick ─────────────────────────────────────────────────────────────
-  useEffect(() => {
-    if (gameState.phase !== "playing") {
-      if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
-      return;
-    }
-    timerIntervalRef.current = setInterval(() => {
-      setTimers((t) => {
-        const side = currentTurn;
-        const next = { ...t, [side]: Math.max(0, t[side] - 1) };
-        if (next[side] === 0) {
-          setGameState((gs) => ({ ...gs, phase: "over", winner: side === "w" ? "BLACK" : "WHITE", endReason: "draw" }));
-        }
-        return next;
-      });
-    }, 1000);
-    return () => { if (timerIntervalRef.current) clearInterval(timerIntervalRef.current); };
-  }, [gameState.phase, currentTurn]);
-
   // ── Sync after every chess mutation ────────────────────────────────────────
-  // lm = last move {from, to} to highlight; pass null to keep existing
+  // lm = last move {from, to} to highlight; pass null to clear, undefined to keep existing
   const syncBoard = useCallback((lm?: { from: Square; to: Square } | null) => {
     const h = chess.history({ verbose: true });
     const cap: { w: PieceSymbol[]; b: PieceSymbol[] } = { w: [], b: [] };
@@ -625,42 +892,234 @@ export default function MonixChess() {
     }
   }, [chess]);
 
+  // ── Timer tick (PvE/PvP local countdown & Online authoritative clock) ──────
+  useEffect(() => {
+    if (gameState.phase !== "playing") {
+      if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
+      return;
+    }
+
+    if (gameState.mode === "online" && activeMatch) {
+      timerIntervalRef.current = setInterval(() => {
+        if (activeMatch.status !== "IN_PROGRESS") return;
+        const now = Date.now();
+        const { whiteMs: wMs, blackMs: bMs } = computeLiveClocks(activeMatch, now);
+        setTimers({ w: Math.ceil(wMs / 1000), b: Math.ceil(bMs / 1000) });
+
+        const oppColor: PlayerColor = gameState.playerColor === "w" ? "b" : "w";
+        const oppMs = oppColor === "w" ? wMs : bMs;
+        const claimKey = `${activeMatch.id}:${activeMatch.moves.length}`;
+        if (oppMs <= 0 && timeoutClaimedRef.current !== claimKey) {
+          timeoutClaimedRef.current = claimKey;
+          void multiplayerService.claimTimeout(activeMatch.id, activeIdentity.id).catch(() => {});
+        }
+      }, 250);
+      return () => { if (timerIntervalRef.current) clearInterval(timerIntervalRef.current); };
+    }
+
+    timerIntervalRef.current = setInterval(() => {
+      setTimers((t) => {
+        const side = currentTurn;
+        return { ...t, [side]: Math.max(0, t[side] - 1) };
+      });
+    }, 1000);
+    return () => { if (timerIntervalRef.current) clearInterval(timerIntervalRef.current); };
+  }, [gameState.phase, gameState.mode, gameState.playerColor, currentTurn, activeMatch, activeIdentity.id, multiplayerService]);
+
+  // Separate effect handles local timeout game-over cleanly (never inside setState updater!)
+  useEffect(() => {
+    if (gameState.phase !== "playing" || gameState.mode === "online") return;
+    if (timers.w <= 0 || timers.b <= 0) {
+      const winnerStr = timers.w <= 0 ? "BLACK" : "WHITE";
+      buildReviewSnaps();
+      setGameState((gs) => ({ ...gs, phase: "over", winner: winnerStr, endReason: "timeout" }));
+      recordMatch("timeout", winnerStr);
+    }
+  }, [timers.w, timers.b, gameState.phase, gameState.mode, buildReviewSnaps, recordMatch]);
+
+  // ── Online Match Recovery on Auth / Mount ──────────────────────────────────
+  useEffect(() => {
+    if (authState !== "authenticated" || !activeIdentity.id) return;
+    let cancelled = false;
+    void multiplayerService.getActiveMatchForUser(activeIdentity.id).then((found) => {
+      if (cancelled || !found) return;
+      const myColor: PlayerColor = found.whitePlayer.id === activeIdentity.id ? "w" : "b";
+      setActiveMatchId(found.id);
+      setActiveMatch(found);
+      setShowReadyOverlay(found.status === "WAITING_FOR_PLAYERS" || found.status === "READY");
+      setGameState((gs) => ({
+        ...gs,
+        mode: "online",
+        playerColor: myColor,
+        phase: found.status === "IN_PROGRESS" ? "playing" : gs.phase,
+      }));
+    });
+    return () => { cancelled = true; };
+  }, [authState, activeIdentity.id, multiplayerService]);
+
+  // ── Single Active Match `onSnapshot` Subscription ──────────────────────────
+  useEffect(() => {
+    if (!activeMatchId) return;
+    const unsub = multiplayerService.subscribeMatch(activeMatchId, (match) => {
+      if (!match) return;
+      setActiveMatch(match);
+
+      const isWhite = match.whitePlayer.id === activeIdentity.id;
+      const myColor: PlayerColor = isWhite ? "w" : "b";
+
+      // Rehydrate chess board from authoritative move list / FEN
+      try {
+        const fresh = new Chess();
+        if (match.moves && match.moves.length > 0) {
+          for (const san of match.moves) {
+            fresh.move(san);
+          }
+          chessRef.current.loadPgn(fresh.pgn());
+        } else {
+          chessRef.current.load(match.fen);
+        }
+      } catch {
+        try { chessRef.current.load(match.fen); } catch {}
+      }
+
+      const lm = match.lastMove
+        ? { from: match.lastMove.from as Square, to: match.lastMove.to as Square }
+        : null;
+      syncBoard(lm);
+      setTimers({
+        w: Math.ceil(match.whiteTimeRemainingMs / 1000),
+        b: Math.ceil(match.blackTimeRemainingMs / 1000),
+      });
+
+      if (match.status === "WAITING_FOR_PLAYERS" || match.status === "READY") {
+        setShowReadyOverlay(true);
+      } else if (match.status === "IN_PROGRESS") {
+        setGameState((gs) => ({
+          ...gs,
+          mode: "online",
+          playerColor: myColor,
+          phase: showReadyOverlay ? gs.phase : "playing",
+          winner: null,
+          endReason: null,
+        }));
+      } else if (match.status === "COMPLETED") {
+        setShowReadyOverlay(false);
+        multiplayerService.setActiveMatchId(null);
+        recordOnlineMatch(match);
+        buildReviewSnaps();
+        const winnerStr =
+          match.winner === "w" ? "WHITE" : match.winner === "b" ? "BLACK" : null;
+        const reason: GameState["endReason"] =
+          match.endReason === "checkmate"
+            ? "checkmate"
+            : match.endReason === "stalemate"
+            ? "stalemate"
+            : match.endReason === "timeout"
+            ? "timeout"
+            : match.endReason === "resignation" || match.endReason === "resign"
+            ? "resign"
+            : "draw";
+        setGameState((gs) => ({
+          ...gs,
+          mode: "online",
+          playerColor: myColor,
+          phase: gs.phase === "review" ? "review" : "over",
+          winner: winnerStr,
+          endReason: reason,
+        }));
+      }
+    });
+    return unsub;
+  }, [activeMatchId, activeIdentity.id, multiplayerService, syncBoard, buildReviewSnaps, showReadyOverlay, recordOnlineMatch]);
+
+  // ── Online Challenges Subscription (only when authenticated) ───────────────
+  useEffect(() => {
+    if (authState !== "authenticated" || !activeIdentity.id) {
+      setIncomingChallenge(null);
+      setOutgoingChallenge(null);
+      return;
+    }
+    const unsub = challengeService.subscribeUserChallenges(activeIdentity.id, (challenges) => {
+      const now = Date.now();
+      const pendingIn = challenges.find(
+        (c) => c.recipientId === activeIdentity.id && c.status === "PENDING" && c.expiresAt > now
+      );
+      setIncomingChallenge(pendingIn || null);
+
+      const latestOut = challenges.find(
+        (c) =>
+          c.challengerId === activeIdentity.id &&
+          (c.status === "PENDING" || c.status === "ACCEPTED")
+      );
+      if (latestOut) {
+        setOutgoingChallenge(latestOut);
+        if (latestOut.status === "ACCEPTED" && latestOut.matchId && activeMatchId !== latestOut.matchId) {
+          multiplayerService.setActiveMatchId(latestOut.matchId);
+          setActiveMatchId(latestOut.matchId);
+          setShowReadyOverlay(true);
+          setOutgoingChallenge(null);
+        }
+      }
+    });
+    return unsub;
+  }, [authState, gameState.mode, showFriendsPanel, activeIdentity.id, activeMatchId, challengeService, multiplayerService]);
+
+  // ── Matchmaking Ticket Subscription ─────────────────────────────────────────
+  useEffect(() => {
+    if (!isSearchingQueue) return;
+    const unsub = matchmakingService.subscribeTicket(activeIdentity.id, (ticket) => {
+      if (ticket && ticket.status === "MATCHED" && ticket.matchId) {
+        setIsSearchingQueue(false);
+        multiplayerService.setActiveMatchId(ticket.matchId);
+        setActiveMatchId(ticket.matchId);
+        setShowReadyOverlay(true);
+      }
+    });
+    return () => {
+      unsub();
+    };
+  }, [isSearchingQueue, activeIdentity.id, matchmakingService, multiplayerService]);
+
+  // ── Throttled Heartbeat for Online Match (every 20s, never per UI tick) ─────
+  useEffect(() => {
+    if (gameState.mode !== "online" || gameState.phase !== "playing" || !activeMatch) return;
+    const role: PlayerColor = activeMatch.whitePlayer.id === activeIdentity.id ? "w" : "b";
+    void multiplayerService.sendHeartbeat(activeMatch.id, activeIdentity.id, role);
+    const interval = setInterval(() => {
+      void multiplayerService.sendHeartbeat(activeMatch.id, activeIdentity.id, role);
+      setHeartbeatTick((t) => t + 1);
+    }, 20_000);
+    return () => clearInterval(interval);
+  }, [gameState.mode, gameState.phase, activeMatch?.id, activeIdentity.id, multiplayerService]);
+
   const checkGameOver = useCallback(() => {
+    if (gameState.mode === "online") return;
     const isOver = chess.isCheckmate() || chess.isStalemate() || chess.isDraw();
     if (!isOver) return;
 
-    // ── Snapshot the full game for the review mode ──────────────────────────
-    const verboseHistory = chess.history({ verbose: true });
-    const snaps: ReviewSnap[] = [];
-    const replayGame = new Chess();
-    for (const m of verboseHistory) {
-      replayGame.move(m);
-      snaps.push({
-        fen: replayGame.fen(),
-        san: m.san,
-        moveFrom: m.from as Square,
-        moveTo: m.to as Square,
-        capturedBy: m.captured ? m.color as "w" | "b" : null,
-        captured: m.captured ? (m.captured as PieceSymbol) : null,
-      });
-    }
-    setReviewSnaps(snaps);
-    setReviewIdx(snaps.length - 1); // start at the final position
+    buildReviewSnaps();
 
     if (chess.isCheckmate()) {
-      setGameState((gs) => ({ ...gs, phase: "over", winner: chess.turn() === "w" ? "BLACK" : "WHITE", endReason: "checkmate" }));
+      const w = chess.turn() === "w" ? "BLACK" : "WHITE";
+      setGameState((gs) => ({ ...gs, phase: "over", winner: w, endReason: "checkmate" }));
+      recordMatch("checkmate", w);
     } else if (chess.isStalemate()) {
       setGameState((gs) => ({ ...gs, phase: "over", winner: null, endReason: "stalemate" }));
+      recordMatch("stalemate", null);
     } else if (chess.isDraw()) {
       setGameState((gs) => ({ ...gs, phase: "over", winner: null, endReason: "draw" }));
+      recordMatch("draw", null);
     }
-  }, [chess]);
+  }, [chess, gameState.mode, buildReviewSnaps, recordMatch]);
 
   // ── AI turn detection ──────────────────────────────────────────────────────
   const isPlayerTurn = useCallback(() => {
     if (gameState.mode === "pvp") return true;
+    if (gameState.mode === "online") {
+      return !isSubmittingMove && chess.turn() === gameState.playerColor;
+    }
     return chess.turn() === gameState.playerColor;
-  }, [chess, gameState]);
+  }, [chess, gameState.mode, gameState.playerColor, isSubmittingMove]);
 
   const doAiMove = useCallback(() => {
     if (chess.isGameOver() || isAiThinking) return;
@@ -709,20 +1168,67 @@ export default function MonixChess() {
       useQuiescence: diff.useQuiescence,
       aggressive: diff.aggressive,
     });
-  }, [chess, diff.depth, gameState.playerColor, isAiThinking, syncBoard, checkGameOver]);
+  }, [chess, diff.depth, diff.timeMs, diff.randomRate, diff.moveNoise, diff.usePST, diff.useQuiescence, diff.aggressive, gameState.playerColor, isAiThinking, syncBoard, checkGameOver]);
 
   useEffect(() => {
     if (gameState.phase === "playing" && gameState.mode === "pve" && !isPlayerTurn() && !chess.isGameOver() && !isAiThinking) {
-      // Small delay so the board renders the player's last move before the AI starts computing
       const t = setTimeout(() => doAiMove(), 80);
       return () => clearTimeout(t);
     }
     return () => { if (aiTimerRef.current) clearTimeout(aiTimerRef.current); };
-  }, [boardKey, gameState.phase, doAiMove, isAiThinking]);
+  }, [boardKey, gameState.phase, gameState.mode, doAiMove, isAiThinking, isPlayerTurn, chess]);
 
+  // Scroll BOTH mobile and desktop move log independently
   useEffect(() => {
-    if (historyRef.current) historyRef.current.scrollTop = historyRef.current.scrollHeight;
-  }, [moveHistory]);
+    if (mobileHistoryRef.current) mobileHistoryRef.current.scrollTop = mobileHistoryRef.current.scrollHeight;
+    if (desktopHistoryRef.current) desktopHistoryRef.current.scrollTop = desktopHistoryRef.current.scrollHeight;
+  }, [moveHistory, logExpanded]);
+
+  // ── Shared Move Executor (handles local PvE/PvP AND transactional Online) ─
+  const executePlayerMove = useCallback(async (from: Square, to: Square, promotion?: PieceSymbol) => {
+    if (gameState.mode === "online") {
+      if (!activeMatch || activeMatch.status !== "IN_PROGRESS" || isSubmittingMove) return;
+      const expectedPly = activeMatch.moves.length;
+      const rollbackFen = activeMatch.fen;
+
+      // Optimistic local render
+      try {
+        chess.move({ from, to, promotion });
+        syncBoard({ from, to });
+      } catch {
+        return;
+      }
+
+      setIsSubmittingMove(true);
+      setOnlineError(null);
+      try {
+        await multiplayerService.submitMove({
+          matchId: activeMatch.id,
+          from,
+          to,
+          promotion,
+          expectedPly,
+          playerId: activeIdentity.id,
+        });
+      } catch (err: unknown) {
+        // Authoritative rollback on conflict/rejection
+        try {
+          chess.load(rollbackFen);
+          syncBoard();
+        } catch {}
+        const msg = err instanceof Error ? err.message : "Move rejected by server.";
+        setOnlineError(msg);
+        setTimeout(() => setOnlineError(null), 4000);
+      } finally {
+        setIsSubmittingMove(false);
+      }
+      return;
+    }
+
+    chess.move({ from, to, promotion });
+    syncBoard({ from, to });
+    checkGameOver();
+  }, [gameState.mode, activeMatch, isSubmittingMove, chess, syncBoard, multiplayerService, activeIdentity.id, checkGameOver]);
 
   // ── Move handling ──────────────────────────────────────────────────────────
   const handleSquareClick = useCallback((sq: Square) => {
@@ -732,13 +1238,12 @@ export default function MonixChess() {
         const piece = chess.get(selected);
         const isPromo = piece?.type === "p" && ((piece.color === "w" && sq[1] === "8") || (piece.color === "b" && sq[1] === "1"));
         if (isPromo) { setPromotionPending({ from: selected, to: sq }); setSelected(null); setLegalMoves([]); return; }
-        chess.move({ from: selected, to: sq });
-        syncBoard({ from: selected, to: sq }); checkGameOver();
+        void executePlayerMove(selected, sq);
         setSelected(null); setLegalMoves([]); setHint(null);
         return;
       }
       const piece = chess.get(sq);
-      if (piece && piece.color === chess.turn()) {
+      if (piece && piece.color === chess.turn() && (gameState.mode !== "online" || piece.color === gameState.playerColor)) {
         setSelected(sq);
         setLegalMoves(chess.moves({ square: sq, verbose: true }).map((m) => m.to as Square));
         return;
@@ -747,19 +1252,20 @@ export default function MonixChess() {
       return;
     }
     const piece = chess.get(sq);
-    if (piece && piece.color === chess.turn()) {
+    if (piece && piece.color === chess.turn() && (gameState.mode !== "online" || piece.color === gameState.playerColor)) {
       setSelected(sq);
       setLegalMoves(chess.moves({ square: sq, verbose: true }).map((m) => m.to as Square));
     }
-  }, [chess, selected, legalMoves, isPlayerTurn, isAiThinking, gameState.phase, syncBoard, checkGameOver]);
+  }, [chess, selected, legalMoves, isPlayerTurn, isAiThinking, gameState.phase, gameState.mode, gameState.playerColor, executePlayerMove]);
 
   const handleDragStart = useCallback((sq: Square) => {
     if (!isPlayerTurn() || isAiThinking || gameState.phase !== "playing") return;
     const piece = chess.get(sq);
     if (!piece || piece.color !== chess.turn()) return;
+    if (gameState.mode === "online" && piece.color !== gameState.playerColor) return;
     setDragFrom(sq); setSelected(sq);
     setLegalMoves(chess.moves({ square: sq, verbose: true }).map((m) => m.to as Square));
-  }, [chess, isPlayerTurn, isAiThinking, gameState.phase]);
+  }, [chess, isPlayerTurn, isAiThinking, gameState.phase, gameState.mode, gameState.playerColor]);
 
   const handleDrop = useCallback((sq: Square) => {
     if (!dragFrom) { setDragFrom(null); setDragOver(null); return; }
@@ -767,22 +1273,21 @@ export default function MonixChess() {
       const piece = chess.get(dragFrom);
       const isPromo = piece?.type === "p" && ((piece.color === "w" && sq[1] === "8") || (piece.color === "b" && sq[1] === "1"));
       if (isPromo) { setPromotionPending({ from: dragFrom, to: sq }); }
-      else { chess.move({ from: dragFrom, to: sq }); syncBoard({ from: dragFrom, to: sq }); checkGameOver(); setHint(null); }
+      else { void executePlayerMove(dragFrom, sq); setHint(null); }
     }
     setDragFrom(null); setDragOver(null); setSelected(null); setLegalMoves([]);
-  }, [chess, dragFrom, legalMoves, syncBoard, checkGameOver]);
+  }, [chess, dragFrom, legalMoves, executePlayerMove]);
 
   const handlePromotion = (piece: PieceSymbol) => {
     if (!promotionPending) return;
-    chess.move({ from: promotionPending.from, to: promotionPending.to, promotion: piece });
-    syncBoard({ from: promotionPending.from, to: promotionPending.to }); checkGameOver(); setPromotionPending(null);
+    void executePlayerMove(promotionPending.from, promotionPending.to, piece);
+    setPromotionPending(null);
   };
 
   const handleUndo = useCallback(() => {
-    if (isAiThinking) return;
+    if (isAiThinking || gameState.mode === "online") return;
     chess.undo();
     if (gameState.mode === "pve") chess.undo();
-    // Recalculate last move from history after undo
     const h = chess.history({ verbose: true });
     const prevLm = h.length > 0
       ? { from: h[h.length - 1].from as Square, to: h[h.length - 1].to as Square }
@@ -791,11 +1296,10 @@ export default function MonixChess() {
   }, [chess, isAiThinking, gameState.mode, syncBoard]);
 
   const handleHint = useCallback(() => {
-    if (!isPlayerTurn() || isAiThinking) return;
+    if (!isPlayerTurn() || isAiThinking || gameState.mode === "online") return;
 
     if (!aiWorker.current) aiWorker.current = new AIWorker();
 
-    // Release thinking lock on worker error
     aiWorker.current.onerror = (err) => {
       console.error("[AI Worker] Hint error:", err.message);
     };
@@ -810,7 +1314,6 @@ export default function MonixChess() {
       if (m) setHint({ from: m.from as Square, to: m.to as Square });
     };
 
-    // Hint always uses clean config (no noise/randomness) for accurate suggestion
     aiWorker.current.postMessage({
       fen: chess.fen(),
       depth: Math.max(diff.depth, 3),
@@ -823,26 +1326,159 @@ export default function MonixChess() {
       useQuiescence: true,
       aggressive: false,
     });
-  }, [chess, diff.depth, isPlayerTurn, isAiThinking]);
+  }, [chess, diff.depth, isPlayerTurn, isAiThinking, gameState.mode]);
 
   const handleResign = useCallback(() => {
-    setGameState((gs) => ({ ...gs, phase: "over", winner: chess.turn() === "w" ? "BLACK" : "WHITE", endReason: "resign" }));
-  }, [chess]);
+    if (gameState.mode === "online" && activeMatch) {
+      void multiplayerService.resignMatch(activeMatch.id, activeIdentity.id).catch((err) => {
+        setOnlineError(err instanceof Error ? err.message : "Failed to resign.");
+      });
+      return;
+    }
+    const w = chess.turn() === "w" ? "BLACK" : "WHITE";
+    buildReviewSnaps();
+    setGameState((gs) => ({ ...gs, phase: "over", winner: w, endReason: "resign" }));
+    recordMatch("resignation", w);
+  }, [gameState.mode, activeMatch, multiplayerService, activeIdentity.id, chess, buildReviewSnaps, recordMatch]);
+
+  const handleOfferDraw = useCallback(() => {
+    if (gameState.mode !== "online" || !activeMatch) return;
+    void multiplayerService.offerDraw(activeMatch.id, activeIdentity.id).catch((err) => {
+      setOnlineError(err instanceof Error ? err.message : "Failed to offer draw.");
+    });
+  }, [gameState.mode, activeMatch, multiplayerService, activeIdentity.id]);
+
+  const handleRespondDraw = useCallback((accept: boolean) => {
+    if (gameState.mode !== "online" || !activeMatch) return;
+    void multiplayerService.respondDraw(activeMatch.id, activeIdentity.id, accept).catch((err) => {
+      setOnlineError(err instanceof Error ? err.message : "Failed to respond to draw.");
+    });
+  }, [gameState.mode, activeMatch, multiplayerService, activeIdentity.id]);
 
   const handleReset = useCallback(() => {
+    if (gameState.mode === "online") return;
+    isMatchRecordedRef.current = false; matchStartTimeRef.current = Date.now();
     chess.reset(); syncBoard(null);
     setSelected(null); setLegalMoves([]); setHint(null); setLastMove(null);
     setReviewSnaps([]); setReviewIdx(-1);
     setTimers({ w: 600, b: 600 });
     setGameState((gs) => ({ ...gs, phase: "playing", winner: null, endReason: null }));
-  }, [chess, syncBoard]);
+  }, [gameState.mode, chess, syncBoard]);
 
   const handleQuit = useCallback(() => {
+    isMatchRecordedRef.current = false; matchStartTimeRef.current = Date.now();
+    multiplayerService.setActiveMatchId(null);
+    setActiveMatchId(null);
+    setActiveMatch(null);
+    setShowReadyOverlay(false);
     chess.reset(); syncBoard(null);
     setSelected(null); setLegalMoves([]); setHint(null); setLastMove(null);
     setReviewSnaps([]); setReviewIdx(-1); setTimers({ w: 600, b: 600 });
     setGameState({ phase: "setup", mode: "pve", playerColor: "w", diffIdx: 0, winner: null, endReason: null });
-  }, [chess, syncBoard]);
+  }, [chess, syncBoard, multiplayerService]);
+
+  // ── Challenge & Matchmaking Handlers ───────────────────────────────────────
+  const handleSendChallenge = useCallback(async (friend: FriendPresence, tc: TimeControl) => {
+    setIsSendingChallenge(true);
+    setChallengeError(null);
+    try {
+      const chal = await challengeService.createChallenge({
+        challenger: activeIdentity,
+        recipient: {
+          id: friend.id,
+          name: friend.name,
+          avatar: friend.avatar,
+          rating: friend.rating,
+        },
+        timeControl: tc,
+      });
+      setOutgoingChallenge(chal);
+      setChallengeTarget(null);
+    } catch (err: unknown) {
+      setChallengeError(err instanceof Error ? err.message : "Failed to send challenge.");
+    } finally {
+      setIsSendingChallenge(false);
+    }
+  }, [challengeService, activeIdentity]);
+
+  const handleAcceptIncomingChallenge = useCallback(async (challengeId: string) => {
+    setIsRespondingChallenge(true);
+    setIncomingError(null);
+    try {
+      const res = await challengeService.acceptChallenge(challengeId, activeIdentity);
+      setIncomingChallenge(null);
+      multiplayerService.setActiveMatchId(res.match.id);
+      setActiveMatchId(res.match.id);
+      setActiveMatch(res.match);
+      setShowReadyOverlay(true);
+    } catch (err: unknown) {
+      setIncomingError(err instanceof Error ? err.message : "Failed to accept invitation.");
+    } finally {
+      setIsRespondingChallenge(false);
+    }
+  }, [challengeService, activeIdentity, multiplayerService]);
+
+  const handleDeclineIncomingChallenge = useCallback(async (challengeId: string) => {
+    setIsRespondingChallenge(true);
+    try {
+      await challengeService.declineChallenge(challengeId, activeIdentity);
+      setIncomingChallenge(null);
+    } catch {} finally {
+      setIsRespondingChallenge(false);
+    }
+  }, [challengeService, activeIdentity]);
+
+  const handleCancelOutgoingChallenge = useCallback(async (challengeId: string) => {
+    setIsCancellingChallenge(true);
+    try {
+      await challengeService.cancelChallenge(challengeId, activeIdentity);
+      setOutgoingChallenge(null);
+    } catch {} finally {
+      setIsCancellingChallenge(false);
+    }
+  }, [challengeService, activeIdentity]);
+
+  const handleConfirmMatchReady = useCallback(async () => {
+    if (!activeMatch) return;
+    await challengeService.confirmMatchReady(activeMatch.id, activeIdentity.id);
+  }, [activeMatch, challengeService, activeIdentity.id]);
+
+  const handleStartOnlineBoard = useCallback(() => {
+    if (!activeMatch) return;
+    const myColor: PlayerColor = activeMatch.whitePlayer.id === activeIdentity.id ? "w" : "b";
+    setShowReadyOverlay(false);
+    setGameState({
+      phase: "playing",
+      mode: "online",
+      playerColor: myColor,
+      diffIdx: 0,
+      winner: null,
+      endReason: null,
+    });
+  }, [activeMatch, activeIdentity.id]);
+
+  const handleStartMatchmaking = useCallback(async () => {
+    setOnlineError(null);
+    setIsSearchingQueue(true);
+    try {
+      const res = await matchmakingService.joinQueue(activeIdentity, onlineTimeControl);
+      if (res.matched && res.match) {
+        setIsSearchingQueue(false);
+        multiplayerService.setActiveMatchId(res.match.id);
+        setActiveMatchId(res.match.id);
+        setActiveMatch(res.match);
+        setShowReadyOverlay(true);
+      }
+    } catch (err: unknown) {
+      setIsSearchingQueue(false);
+      setOnlineError(err instanceof Error ? err.message : "Matchmaking failed.");
+    }
+  }, [matchmakingService, activeIdentity, onlineTimeControl, multiplayerService]);
+
+  const handleCancelMatchmaking = useCallback(async () => {
+    setIsSearchingQueue(false);
+    await matchmakingService.cancelQueue(activeIdentity.id);
+  }, [matchmakingService, activeIdentity.id]);
 
   // ── Review navigation ─────────────────────────────────────────────────────
   const enterReview = useCallback(() => {
@@ -866,13 +1502,99 @@ export default function MonixChess() {
   }, [reviewIdx, gameState.phase]);
 
   const startGame = useCallback(() => {
-    chess.reset(); syncBoard();
+    isMatchRecordedRef.current = false; matchStartTimeRef.current = Date.now();
+    chess.reset(); syncBoard(null);
     setSelected(null); setLegalMoves([]); setHint(null); setTimers({ w: 600, b: 600 });
     setGameState((gs) => ({ ...gs, phase: "playing", winner: null, endReason: null }));
   }, [chess, syncBoard]);
 
+  // Handle external launch requests from ChessHomeDashboard
+  useEffect(() => {
+    if (!launchRequest) return;
+    if (launchRequest.mode === "online") {
+      const tc = launchRequest.timeControl || "10m";
+      setOnlineTimeControl(tc);
+      setGameState((gs) => ({ ...gs, mode: "online", phase: "setup" }));
+      setOnlineError(null);
+      setIsSearchingQueue(true);
+      void matchmakingService.joinQueue(activeIdentity, tc).then((res) => {
+        if (res.matched && res.match) {
+          setIsSearchingQueue(false);
+          multiplayerService.setActiveMatchId(res.match.id);
+          setActiveMatchId(res.match.id);
+          setActiveMatch(res.match);
+          setShowReadyOverlay(true);
+        }
+      }).catch((err: unknown) => {
+        setIsSearchingQueue(false);
+        setOnlineError(err instanceof Error ? err.message : "Matchmaking failed.");
+      });
+    } else if (launchRequest.mode === "pve" || launchRequest.mode === "pvp") {
+      setGameState((gs) => ({ ...gs, mode: launchRequest.mode, phase: "setup" }));
+    }
+  }, [launchRequest?.nonce]);
+
+  useEffect(() => {
+    if (!challengeTargetRequest) return;
+    setChallengeError(null);
+    setChallengeTarget(challengeTargetRequest.friend);
+  }, [challengeTargetRequest?.nonce]);
+
   // ── Board memoization ──────────────────────────────────────────────────────
   const boardData = useMemo(() => chess.board(), [boardKey]);
+
+  // Shared Social & Multiplayer Overlays
+  const renderSocialOverlays = () => (
+    <>
+      <PlayerProfileModal isOpen={showProfileModal} onClose={() => setShowProfileModal(false)} />
+      <ChessFriendsPanel
+        isOpen={showFriendsPanel}
+        onClose={() => setShowFriendsPanel(false)}
+        myUserId={activeIdentity.id}
+        onSelectFriendToChallenge={(friend) => {
+          setChallengeError(null);
+          setChallengeTarget(friend);
+          setShowFriendsPanel(false);
+        }}
+      />
+      <ChallengeModal
+        friend={challengeTarget}
+        isOpen={Boolean(challengeTarget)}
+        onClose={() => {
+          setChallengeTarget(null);
+          setChallengeError(null);
+        }}
+        onSendChallenge={handleSendChallenge}
+        isSending={isSendingChallenge}
+        error={challengeError}
+      />
+      {outgoingChallenge && (
+        <OutgoingChallengeCard
+          challenge={outgoingChallenge}
+          onCancel={handleCancelOutgoingChallenge}
+          onDismiss={() => setOutgoingChallenge(null)}
+          isCancelling={isCancellingChallenge}
+        />
+      )}
+      {incomingChallenge && (
+        <IncomingInvitationCard
+          challenge={incomingChallenge}
+          onAccept={handleAcceptIncomingChallenge}
+          onDecline={handleDeclineIncomingChallenge}
+          isProcessing={isRespondingChallenge}
+          error={incomingError}
+        />
+      )}
+      {showReadyOverlay && activeMatch && (
+        <MatchReadyOverlay
+          match={activeMatch}
+          myUserId={activeIdentity.id}
+          onConfirmReady={handleConfirmMatchReady}
+          onStartBoard={handleStartOnlineBoard}
+        />
+      )}
+    </>
+  );
 
   // ─── SETUP SCREEN ──────────────────────────────────────────────────────────
   if (gameState.phase === "setup") {
@@ -888,19 +1610,31 @@ export default function MonixChess() {
           ))}
         </div>
 
-        {/* Theme toggle */}
-        <button
-          onClick={() => setTheme(t => t === "dark" ? "light" : "dark")}
-          style={{ color: th.textSecondary, border: `1px solid ${th.surfaceBorder}`, background: th.surface }}
-          className="absolute top-4 right-4 w-9 h-9 flex items-center justify-center rounded-sm hover:opacity-80 transition-opacity"
-          title="Toggle theme"
-        >
-          {theme === "dark" ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-        </button>
+        {/* Top bar: Friends, Auth, Theme toggle */}
+        <div className="absolute top-4 right-4 flex items-center gap-2 z-20 flex-wrap justify-end">
+          <button
+            onClick={() => setShowFriendsPanel(true)}
+            style={{ color: th.accentText, border: `1px solid ${th.accentBorder}`, background: th.accentBg }}
+            className="h-9 px-3 flex items-center gap-1.5 rounded-sm text-[11px] font-mono hover:opacity-90 transition-opacity"
+            title="Friends & Social"
+          >
+            <Users className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">FRIENDS</span>
+          </button>
+          <ChessAuthPill onOpenProfile={() => setShowProfileModal(true)} />
+          <button
+            onClick={() => setTheme(t => t === "dark" ? "light" : "dark")}
+            style={{ color: th.textSecondary, border: `1px solid ${th.surfaceBorder}`, background: th.surface }}
+            className="w-9 h-9 flex items-center justify-center rounded-sm hover:opacity-80 transition-opacity"
+            title="Toggle theme"
+          >
+            {theme === "dark" ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          </button>
+        </div>
 
-        <div className="relative z-10 w-full max-w-md">
+        <div className="relative z-10 w-full max-w-md pt-10 sm:pt-0">
           {/* Branding */}
-          <div className="text-center mb-8">
+          <div className="text-center mb-7">
             <div className="flex items-center justify-center gap-3 mb-1">
               <div className="h-px w-8 bg-gradient-to-r from-transparent" style={{ backgroundImage: `linear-gradient(to right, transparent, ${th.accent})` }} />
               <h1 className="text-4xl sm:text-5xl font-black tracking-[0.2em]" style={{ color: th.accent }}>MONIX</h1>
@@ -913,21 +1647,21 @@ export default function MonixChess() {
             {/* Mode */}
             <div>
               <div className="text-[10px] font-mono tracking-widest uppercase mb-2.5" style={{ color: th.textAccent }}>// Mode</div>
-              <div className="grid grid-cols-2 gap-2">
-                {(["pve","pvp"] as GameMode[]).map((m) => (
+              <div className="grid grid-cols-3 gap-2">
+                {(["pve", "pvp", "online"] as GameMode[]).map((m) => (
                   <button key={m} onClick={() => setGameState((gs) => ({ ...gs, mode: m }))}
-                    className="py-2.5 text-xs font-mono tracking-wider transition-all duration-150"
+                    className="py-2.5 px-1 text-[11px] font-mono tracking-wider transition-all duration-150 flex items-center justify-center gap-1"
                     style={gameState.mode === m
                       ? { border: `1px solid ${th.accentBorder}`, background: th.accentBg, color: th.accentText }
                       : { border: `1px solid ${th.ctrlBorder}`, color: th.ctrlText, background: "transparent" }}
                   >
-                    {m === "pve" ? "vs COMPUTER" : "LOCAL 2P"}
+                    {m === "pve" ? "vs AI" : m === "pvp" ? "LOCAL 2P" : <><Globe className="w-3 h-3" /> ONLINE</>}
                   </button>
                 ))}
               </div>
             </div>
 
-            {/* Color */}
+            {/* Color (PvE) */}
             {gameState.mode === "pve" && (
               <div>
                 <div className="text-[10px] font-mono tracking-widest uppercase mb-2.5" style={{ color: th.textAccent }}>// Play As</div>
@@ -946,7 +1680,7 @@ export default function MonixChess() {
               </div>
             )}
 
-            {/* Difficulty */}
+            {/* Difficulty (PvE) */}
             {gameState.mode === "pve" && (
               <div>
                 <div className="text-[10px] font-mono tracking-widest uppercase mb-2.5" style={{ color: th.textAccent }}>
@@ -964,7 +1698,6 @@ export default function MonixChess() {
                     </button>
                   ))}
                 </div>
-                {/* Per-difficulty tip */}
                 {diff.tip && (
                   <div className="mt-2 text-[10px] font-mono text-center" style={{ color: diff.hex + "cc" }}>
                     ⚡ {diff.tip}
@@ -973,15 +1706,86 @@ export default function MonixChess() {
               </div>
             )}
 
-            {/* Start */}
-            <button onClick={startGame}
-              className="w-full py-3.5 text-xs font-mono tracking-[0.3em] uppercase transition-all duration-200 hover:opacity-90 active:scale-[0.99]"
-              style={{ border: `1px solid ${th.accentBorder}`, background: th.accentBg, color: th.accentText }}
-            >
-              INITIALIZE MATCH <ChevronRight className="inline w-3.5 h-3.5 -mt-0.5" />
-            </button>
+            {/* Online Lobby Controls */}
+            {gameState.mode === "online" ? (
+              <div className="space-y-4">
+                <div>
+                  <div className="text-[10px] font-mono tracking-widest uppercase mb-2" style={{ color: th.textAccent }}>
+                    // Time Control (All 7 Formats)
+                  </div>
+                  <TimeControlSelector
+                    selected={onlineTimeControl}
+                    onSelect={setOnlineTimeControl}
+                    disabled={isSearchingQueue}
+                    compact
+                  />
+                </div>
+
+                {!isFirebaseConfigured && (
+                  <div className="p-2.5 rounded-sm border text-[10px] font-mono" style={{ borderColor: "rgba(251,191,36,0.4)", background: "rgba(251,191,36,0.08)", color: "#fbbf24" }}>
+                    Local Cross-Tab Mode active (no Firebase client env keys detected). Open a second tab or challenge a friend to test real-time sync.
+                  </div>
+                )}
+
+                {onlineError && (
+                  <div className="p-2 rounded-sm border text-[10px] font-mono text-red-400 border-red-500/40 bg-red-950/30">
+                    {onlineError}
+                  </div>
+                )}
+
+                {isSearchingQueue ? (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-center gap-2 py-3 border text-xs font-mono" style={{ borderColor: th.accentBorder, background: th.accentBg, color: th.accentText }}>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>SEARCHING FOR {TIME_CONTROL_DESCRIPTIONS[onlineTimeControl].label.toUpperCase()} OPPONENT...</span>
+                    </div>
+                    <button
+                      onClick={handleCancelMatchmaking}
+                      className="w-full py-2 text-[11px] font-mono uppercase border border-red-500/40 text-red-400 hover:bg-red-950/30 transition-colors"
+                    >
+                      CANCEL SEARCH
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <button
+                      onClick={handleStartMatchmaking}
+                      className="w-full py-3.5 text-xs font-mono tracking-[0.25em] uppercase transition-all duration-200 hover:opacity-90 flex items-center justify-center gap-2"
+                      style={{ border: `1px solid ${th.accentBorder}`, background: th.accentBg, color: th.accentText }}
+                    >
+                      <Swords className="w-4 h-4" /> FIND OPPONENT
+                    </button>
+                    <button
+                      onClick={() => setShowFriendsPanel(true)}
+                      className="w-full py-2.5 text-xs font-mono tracking-[0.2em] uppercase transition-all duration-200 hover:opacity-80 flex items-center justify-center gap-2"
+                      style={{ border: `1px solid ${th.ctrlBorder}`, color: th.textSecondary, background: "transparent" }}
+                    >
+                      <Users className="w-3.5 h-3.5" /> CHALLENGE A FRIEND
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              /* Start PvE / Local 2P */
+              <button onClick={startGame}
+                className="w-full py-3.5 text-xs font-mono tracking-[0.3em] uppercase transition-all duration-200 hover:opacity-90 active:scale-[0.99]"
+                style={{ border: `1px solid ${th.accentBorder}`, background: th.accentBg, color: th.accentText }}
+              >
+                INITIALIZE MATCH <ChevronRight className="inline w-3.5 h-3.5 -mt-0.5" />
+              </button>
+            )}
+
+            {onOpenDashboard && (
+              <button onClick={onOpenDashboard}
+                className="w-full py-2.5 text-xs font-mono tracking-[0.2em] uppercase transition-all duration-200 hover:opacity-80 flex items-center justify-center gap-1.5 mt-2"
+                style={{ border: `1px solid ${th.ctrlBorder}`, color: th.textSecondary, background: "transparent" }}
+              >
+                <Trophy className="w-3.5 h-3.5 text-amber-400" /> DASHBOARD & ARCHIVE
+              </button>
+            )}
           </div>
         </div>
+        {renderSocialOverlays()}
       </div>
     );
   }
@@ -989,6 +1793,27 @@ export default function MonixChess() {
   // ─── GAME SCREEN ──────────────────────────────────────────────────────────
   const playerTimerColor = (side: "w" | "b") =>
     currentTurn === side && gameState.phase === "playing" ? th.timerActive : th.timerInactive;
+
+  const isOnline = gameState.mode === "online" && Boolean(activeMatch);
+  const myOnlineColor = activeMatch
+    ? (activeMatch.whitePlayer.id === activeIdentity.id ? "w" : "b")
+    : gameState.playerColor;
+  const oppOnlineHeartbeat = activeMatch
+    ? (myOnlineColor === "w" ? activeMatch.blackLastHeartbeat : activeMatch.whiteLastHeartbeat)
+    : undefined;
+  const isOpponentStale = Boolean(
+    isOnline &&
+    gameState.phase === "playing" &&
+    oppOnlineHeartbeat &&
+    Date.now() - oppOnlineHeartbeat > 45_000 &&
+    heartbeatTick >= 0
+  );
+  const incomingDrawOffer = Boolean(
+    isOnline && activeMatch?.drawOffer && activeMatch.drawOffer !== myOnlineColor
+  );
+  const outgoingDrawOffer = Boolean(
+    isOnline && activeMatch?.drawOffer && activeMatch.drawOffer === myOnlineColor
+  );
 
   // Determine which last-move squares to highlight in the current view
   const reviewLastMove = reviewIdx >= 0 ? reviewSnaps[reviewIdx] : null;
@@ -1056,7 +1881,7 @@ export default function MonixChess() {
 
       {/* ── Header ── */}
       <header
-        className="relative z-10 flex items-center justify-between px-3 sm:px-4 py-2.5"
+        className="relative z-10 flex items-center justify-between px-3 sm:px-4 py-2.5 gap-2"
         style={{ borderBottom: `1px solid ${th.surfaceBorder}`, background: th.surface }}
       >
         <div className="flex items-center gap-2 sm:gap-3">
@@ -1065,6 +1890,11 @@ export default function MonixChess() {
           {gameState.mode === "pve" ? (
             <span className="text-[9px] font-mono px-1.5 py-0.5 border" style={{ borderColor: diff.hex + "80", color: diff.hex }}>
               {diff.name.toUpperCase()}
+            </span>
+          ) : gameState.mode === "online" ? (
+            <span className="text-[9px] font-mono px-1.5 py-0.5 border flex items-center gap-1" style={{ borderColor: th.accentBorder, color: th.accentText }}>
+              {isOpponentStale ? <WifiOff className="w-2.5 h-2.5 text-amber-400" /> : <Wifi className="w-2.5 h-2.5 text-emerald-400" />}
+              LIVE 1v1
             </span>
           ) : (
             <span className="text-[9px] font-mono px-1.5 py-0.5 border" style={{ borderColor: th.accentBorder, color: th.accentText }}>2P</span>
@@ -1084,8 +1914,20 @@ export default function MonixChess() {
               ? { borderColor: th.accentBorder, color: th.accentText, background: th.accentBg }
               : { borderColor: th.enemy + "80", color: th.enemy, background: th.enemyBg }}>
             {currentTurn === "w" ? "◻ WHITE" : "◼ BLACK"}
-            {isAiThinking ? " [AI]" : ""}
+            {isAiThinking ? " [AI]" : isOnline ? (currentTurn === myOnlineColor ? " [YOU]" : " [OPP]") : ""}
           </div>
+
+          <button
+            onClick={() => setShowFriendsPanel(true)}
+            className="w-7 h-7 flex items-center justify-center rounded-sm transition-opacity hover:opacity-80"
+            style={{ color: th.accentText, border: `1px solid ${th.ctrlBorder}` }}
+            title="Friends & Social"
+          >
+            <Users className="w-3.5 h-3.5" />
+          </button>
+
+          {/* Operative Identity / Auth Pill */}
+          <ChessAuthPill onOpenProfile={() => setShowProfileModal(true)} />
 
           {/* Theme toggle */}
           <Tip label={theme === "dark" ? "Switch to Light" : "Switch to Dark"}>
@@ -1113,21 +1955,68 @@ export default function MonixChess() {
         </div>
       </header>
 
+      {/* Online error / Draw offer / Reconnecting banners */}
+      {(onlineError || isOpponentStale || incomingDrawOffer) && (
+        <div className="relative z-10 px-4 pt-2 flex flex-wrap items-center justify-center gap-2">
+          {onlineError && (
+            <div className="px-3 py-1.5 rounded-sm border border-red-500/50 bg-red-950/60 text-red-300 text-[11px] font-mono flex items-center gap-1.5">
+              <ShieldAlert className="w-3.5 h-3.5" /> {onlineError}
+            </div>
+          )}
+          {isOpponentStale && (
+            <div className="px-3 py-1.5 rounded-sm border border-amber-500/40 bg-amber-950/50 text-amber-300 text-[11px] font-mono flex items-center gap-1.5">
+              <WifiOff className="w-3.5 h-3.5" /> Opponent connection unstable — clock continues...
+            </div>
+          )}
+          {incomingDrawOffer && (
+            <div className="px-3 py-1.5 rounded-sm border border-[#00e5ff]/50 bg-[#00e5ff]/10 text-[#00e5ff] text-[11px] font-mono flex items-center gap-2">
+              <Handshake className="w-3.5 h-3.5" />
+              <span>Opponent offers a draw</span>
+              <button
+                onClick={() => handleRespondDraw(true)}
+                className="px-2 py-0.5 bg-emerald-500 text-black font-bold rounded-sm hover:bg-emerald-400"
+              >
+                ACCEPT
+              </button>
+              <button
+                onClick={() => handleRespondDraw(false)}
+                className="px-2 py-0.5 bg-red-500/20 text-red-300 border border-red-500/40 rounded-sm hover:bg-red-500/30"
+              >
+                DECLINE
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* ── Main layout ── */}
       <div className="relative z-10 flex-1 flex flex-col lg:flex-row gap-3 p-2.5 sm:p-3 lg:p-4 items-start justify-center">
 
         {/* Left / top panel */}
         <div className="w-full lg:w-48 xl:w-52 order-2 lg:order-1 flex flex-row lg:flex-col gap-2">
           {/* Black timer */}
-          <div className="flex-1 lg:flex-none rounded-sm px-3 py-2 flex items-center justify-between"
-            style={{ background: th.surface, border: `1px solid ${th.surfaceBorder}` }}>
-            <div>
-              <div className="text-[9px] font-mono uppercase tracking-widest" style={{ color: th.textMuted }}>◼ BLACK</div>
+          <div className="flex-1 lg:flex-none rounded-lg px-3 py-2.5 flex items-center justify-between transition-colors"
+            style={{
+              background: currentTurn === "b" && gameState.phase === "playing" && timers.b <= 20
+                ? "rgba(220, 38, 38, 0.12)"
+                : th.surface,
+              border: `1px solid ${currentTurn === "b" && gameState.phase === "playing" && timers.b <= 20 ? "#dc2626" : currentTurn === "b" && gameState.phase === "playing" ? th.accentBorder : th.surfaceBorder}`,
+            }}>
+            <div className="min-w-0 pr-2">
+              <div className="text-[10px] font-semibold uppercase tracking-wider truncate" style={{ color: th.textMuted }}>
+                ◼ {isOnline && activeMatch ? activeMatch.blackPlayer.name : "BLACK"}
+              </div>
               {gameState.mode === "pvp" && (
-                <div className="text-[9px] font-mono" style={{ color: th.textMuted }}>Player 2</div>
+                <div className="text-[10px]" style={{ color: th.textMuted }}>Player 2</div>
+              )}
+              {isOnline && activeMatch?.blackPlayer.rating && (
+                <div className="text-[10px]" style={{ color: th.textMuted }}>{activeMatch.blackPlayer.rating} ELO</div>
               )}
             </div>
-            <div className="text-sm font-mono font-bold tabular-nums" style={{ color: playerTimerColor("b") }}>
+            <div
+              className={`text-base font-mono font-bold tabular-nums ${currentTurn === "b" && gameState.phase === "playing" && timers.b <= 20 ? "animate-pulse" : ""}`}
+              style={{ color: currentTurn === "b" && gameState.phase === "playing" && timers.b <= 20 ? "#dc2626" : playerTimerColor("b") }}
+            >
               {formatTime(timers.b)}
             </div>
           </div>
@@ -1209,7 +2098,7 @@ export default function MonixChess() {
                   <button
                     onClick={exitReview}
                     className="flex items-center gap-1 px-3 py-2 text-[10px] font-mono border transition-all hover:opacity-80 ml-2"
-                    style={{ border: `1px solid ${th.accentBorder}`, color: th.accentBg, background: th.accentText }}
+                    style={{ border: `1px solid ${th.accentBorder}`, color: th.accentText, background: th.accentBg }}
                   >
                     <X className="w-3 h-3" /> EXIT
                   </button>
@@ -1217,18 +2106,20 @@ export default function MonixChess() {
               </>
             ) : (
               <>
-                <Tip label="Undo last move">
-                  <button
-                    onClick={handleUndo}
-                    disabled={chess.history().length === 0 || isAiThinking}
-                    className="flex items-center gap-1 px-3 py-2 text-[10px] font-mono border transition-all disabled:opacity-30 disabled:cursor-not-allowed"
-                    style={{ border: `1px solid ${th.ctrlBorder}`, color: th.ctrlText }}
-                    onMouseEnter={e => { const el = e.currentTarget as HTMLElement; el.style.borderColor = th.ctrlHoverBorder; el.style.color = th.ctrlHoverText; }}
-                    onMouseLeave={e => { const el = e.currentTarget as HTMLElement; el.style.borderColor = th.ctrlBorder; el.style.color = th.ctrlText; }}
-                  >
-                    <RotateCcw className="w-3 h-3" /> UNDO
-                  </button>
-                </Tip>
+                {gameState.mode !== "online" && (
+                  <Tip label="Undo last move">
+                    <button
+                      onClick={handleUndo}
+                      disabled={chess.history().length === 0 || isAiThinking}
+                      className="flex items-center gap-1 px-3 py-2 text-[10px] font-mono border transition-all disabled:opacity-30 disabled:cursor-not-allowed"
+                      style={{ border: `1px solid ${th.ctrlBorder}`, color: th.ctrlText }}
+                      onMouseEnter={e => { const el = e.currentTarget as HTMLElement; el.style.borderColor = th.ctrlHoverBorder; el.style.color = th.ctrlHoverText; }}
+                      onMouseLeave={e => { const el = e.currentTarget as HTMLElement; el.style.borderColor = th.ctrlBorder; el.style.color = th.ctrlText; }}
+                    >
+                      <RotateCcw className="w-3 h-3" /> UNDO
+                    </button>
+                  </Tip>
+                )}
                 {gameState.mode === "pve" && (
                   <Tip label="Show best move hint">
                     <button
@@ -1240,6 +2131,20 @@ export default function MonixChess() {
                       onMouseLeave={e => { const el = e.currentTarget as HTMLElement; el.style.borderColor = th.ctrlBorder; el.style.color = th.ctrlText; }}
                     >
                       <Lightbulb className="w-3 h-3" /> HINT
+                    </button>
+                  </Tip>
+                )}
+                {gameState.mode === "online" && (
+                  <Tip label={outgoingDrawOffer ? "Draw offer pending" : "Offer a draw to opponent"}>
+                    <button
+                      onClick={handleOfferDraw}
+                      disabled={outgoingDrawOffer || incomingDrawOffer}
+                      className="flex items-center gap-1 px-3 py-2 text-[10px] font-mono border transition-all disabled:opacity-40"
+                      style={{ border: `1px solid ${th.ctrlBorder}`, color: th.ctrlText }}
+                      onMouseEnter={e => { const el = e.currentTarget as HTMLElement; el.style.borderColor = th.ctrlHoverBorder; el.style.color = th.ctrlHoverText; }}
+                      onMouseLeave={e => { const el = e.currentTarget as HTMLElement; el.style.borderColor = th.ctrlBorder; el.style.color = th.ctrlText; }}
+                    >
+                      <Handshake className="w-3 h-3" /> {outgoingDrawOffer ? "DRAW SENT" : "DRAW"}
                     </button>
                   </Tip>
                 )}
@@ -1255,17 +2160,19 @@ export default function MonixChess() {
                     <Flag className="w-3 h-3" /> RESIGN
                   </button>
                 </Tip>
-                <Tip label="Restart with same settings">
-                  <button
-                    onClick={handleReset}
-                    className="flex items-center gap-1 px-3 py-2 text-[10px] font-mono border transition-all"
-                    style={{ border: `1px solid ${th.ctrlBorder}`, color: th.ctrlText }}
-                    onMouseEnter={e => { const el = e.currentTarget as HTMLElement; el.style.borderColor = "#a855f788"; el.style.color = "#a855f7"; }}
-                    onMouseLeave={e => { const el = e.currentTarget as HTMLElement; el.style.borderColor = th.ctrlBorder; el.style.color = th.ctrlText; }}
-                  >
-                    <RefreshCw className="w-3 h-3" /> RESET
-                  </button>
-                </Tip>
+                {gameState.mode !== "online" && (
+                  <Tip label="Restart with same settings">
+                    <button
+                      onClick={handleReset}
+                      className="flex items-center gap-1 px-3 py-2 text-[10px] font-mono border transition-all"
+                      style={{ border: `1px solid ${th.ctrlBorder}`, color: th.ctrlText }}
+                      onMouseEnter={e => { const el = e.currentTarget as HTMLElement; el.style.borderColor = "#a855f788"; el.style.color = "#a855f7"; }}
+                      onMouseLeave={e => { const el = e.currentTarget as HTMLElement; el.style.borderColor = th.ctrlBorder; el.style.color = th.ctrlText; }}
+                    >
+                      <RefreshCw className="w-3 h-3" /> RESET
+                    </button>
+                  </Tip>
+                )}
               </>
             )}
           </div>
@@ -1288,7 +2195,7 @@ export default function MonixChess() {
                 {logExpanded ? <ChevronUp className="w-3 h-3" style={{ color: th.textMuted }} /> : <ChevronDown className="w-3 h-3" style={{ color: th.textMuted }} />}
               </button>
               {logExpanded && (
-                <div ref={historyRef} className="px-3 pb-3 overflow-y-auto max-h-36">
+                <div ref={mobileHistoryRef} className="px-3 pb-3 overflow-y-auto max-h-36">
                   {moveHistory.length === 0 ? (
                     <span className="text-[10px] font-mono" style={{ color: th.textMuted }}>No moves yet</span>
                   ) : (
@@ -1309,15 +2216,28 @@ export default function MonixChess() {
         {/* Right panel */}
         <div className="w-full lg:w-48 xl:w-52 order-3 flex flex-row lg:flex-col gap-2">
           {/* White timer */}
-          <div className="flex-1 lg:flex-none rounded-sm px-3 py-2 flex items-center justify-between"
-            style={{ background: th.surface, border: `1px solid ${th.surfaceBorder}` }}>
-            <div>
-              <div className="text-[9px] font-mono uppercase tracking-widest" style={{ color: th.textMuted }}>◻ WHITE</div>
+          <div className="flex-1 lg:flex-none rounded-lg px-3 py-2.5 flex items-center justify-between transition-colors"
+            style={{
+              background: currentTurn === "w" && gameState.phase === "playing" && timers.w <= 20
+                ? "rgba(220, 38, 38, 0.12)"
+                : th.surface,
+              border: `1px solid ${currentTurn === "w" && gameState.phase === "playing" && timers.w <= 20 ? "#dc2626" : currentTurn === "w" && gameState.phase === "playing" ? th.accentBorder : th.surfaceBorder}`,
+            }}>
+            <div className="min-w-0 pr-2">
+              <div className="text-[10px] font-semibold uppercase tracking-wider truncate" style={{ color: th.textMuted }}>
+                ◻ {isOnline && activeMatch ? activeMatch.whitePlayer.name : "WHITE"}
+              </div>
               {gameState.mode === "pvp" && (
-                <div className="text-[9px] font-mono" style={{ color: th.textMuted }}>Player 1</div>
+                <div className="text-[10px]" style={{ color: th.textMuted }}>Player 1</div>
+              )}
+              {isOnline && activeMatch?.whitePlayer.rating && (
+                <div className="text-[10px]" style={{ color: th.textMuted }}>{activeMatch.whitePlayer.rating} ELO</div>
               )}
             </div>
-            <div className="text-sm font-mono font-bold tabular-nums" style={{ color: playerTimerColor("w") }}>
+            <div
+              className={`text-base font-mono font-bold tabular-nums ${currentTurn === "w" && gameState.phase === "playing" && timers.w <= 20 ? "animate-pulse" : ""}`}
+              style={{ color: currentTurn === "w" && gameState.phase === "playing" && timers.w <= 20 ? "#dc2626" : playerTimerColor("w") }}
+            >
               {formatTime(timers.w)}
             </div>
           </div>
@@ -1334,7 +2254,7 @@ export default function MonixChess() {
               <Clock className="w-3 h-3" />
               Move Log
             </div>
-            <div ref={historyRef} className="flex-1 p-2 overflow-y-auto" style={{ maxHeight: "240px" }}>
+            <div ref={desktopHistoryRef} className="flex-1 p-2 overflow-y-auto" style={{ maxHeight: "240px" }}>
               {moveHistory.length === 0 ? (
                 <span className="text-[10px] font-mono" style={{ color: th.textMuted }}>No moves yet.</span>
               ) : (
@@ -1348,7 +2268,7 @@ export default function MonixChess() {
               )}
             </div>
             <div className="px-3 py-2 border-t text-[10px] font-mono" style={{ borderColor: th.surfaceBorder, color: th.textMuted }}>
-              {moveHistory.length} moves · Depth {diff.depth}
+              {moveHistory.length} moves{gameState.mode === "pve" ? ` · Depth ${diff.depth}` : gameState.mode === "online" ? " · Authoritative Sync" : ""}
             </div>
           </div>
         </div>
@@ -1385,6 +2305,7 @@ export default function MonixChess() {
               {gameState.endReason === "checkmate" ? "CHECKMATE"
                 : gameState.endReason === "stalemate" ? "STALEMATE"
                 : gameState.endReason === "resign" ? "RESIGNED"
+                : gameState.endReason === "timeout" ? "TIMEOUT"
                 : "DRAW"}
             </div>
             {gameState.winner && (
@@ -1396,11 +2317,19 @@ export default function MonixChess() {
               <div className="text-xs font-mono tracking-widest mb-1" style={{ color: th.textMuted }}>GAME DRAWN</div>
             )}
             <div className="text-[10px] font-mono mb-6" style={{ color: th.textMuted }}>{moveHistory.length} moves played</div>
-            <div className="flex gap-2.5">
-              <button onClick={handleReset} className="flex-1 py-3 text-xs font-mono tracking-widest border transition-all hover:opacity-80"
-                style={{ border: `1px solid ${th.accentBorder}`, color: th.accentText, background: th.accentBg }}>
-                REMATCH
-              </button>
+            <div className="flex flex-wrap gap-2">
+              {onOpenDashboard && (
+                <button onClick={onOpenDashboard} className="w-full py-2.5 text-xs font-mono tracking-widest border transition-all hover:opacity-80 flex items-center justify-center gap-1.5"
+                  style={{ border: `1px solid ${th.accentBorder}`, color: th.accentText, background: th.accentBg }}>
+                  <Trophy className="w-3.5 h-3.5" /> DASHBOARD & ARCHIVE
+                </button>
+              )}
+              {gameState.mode !== "online" && (
+                <button onClick={handleReset} className="flex-1 py-3 text-xs font-mono tracking-widest border transition-all hover:opacity-80"
+                  style={{ border: `1px solid ${th.accentBorder}`, color: th.accentText, background: th.accentBg }}>
+                  REMATCH
+                </button>
+              )}
               {reviewSnaps.length > 0 && (
                 <button onClick={enterReview} className="flex-1 py-3 text-xs font-mono tracking-widest border transition-all hover:opacity-80"
                   style={{ border: `1px solid ${th.accentBorder}`, color: th.accentText }}>
@@ -1415,6 +2344,7 @@ export default function MonixChess() {
           </div>
         </div>
       )}
-    </div>
+      {renderSocialOverlays()}
+      </div>
   );
 }

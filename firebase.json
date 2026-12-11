@@ -1,4 +1,19 @@
 {
+  "functions": {
+    "source": "functions",
+    "codebase": "chess-engine",
+    "ignore": [
+      "node_modules",
+      ".git"
+    ]
+  },
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "database": {
+    "rules": "database.rules.json"
+  },
   "hosting": {
     "site": "monix-portfolio",
     "public": "artifacts/kali-portfolio/dist",
