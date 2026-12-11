@@ -999,7 +999,7 @@ export default function MonixChess({
         const myPlayerObj = isWhite ? match.whitePlayer : match.blackPlayer;
         if (!myPlayerObj.confirmed && !autoConfirmSentRef.current.has(`${match.id}:${activeIdentity.id}`)) {
           autoConfirmSentRef.current.add(`${match.id}:${activeIdentity.id}`);
-          void multiplayerService.confirmPlayerReady(match.id, activeIdentity.id).catch(() => {
+          void challengeService.confirmMatchReady(match.id, activeIdentity.id).catch(() => {
             autoConfirmSentRef.current.delete(`${match.id}:${activeIdentity.id}`);
             setShowReadyOverlay(true);
           });
@@ -1044,7 +1044,7 @@ export default function MonixChess({
       }
     });
     return unsub;
-  }, [activeMatchId, activeIdentity.id, multiplayerService, syncBoard, buildReviewSnaps, showReadyOverlay, recordOnlineMatch]);
+  }, [activeMatchId, activeIdentity.id, challengeService, multiplayerService, syncBoard, buildReviewSnaps, showReadyOverlay, recordOnlineMatch]);
 
   // ── Online Challenges Subscription (only when authenticated) ───────────────
   useEffect(() => {

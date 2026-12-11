@@ -495,6 +495,7 @@ export default function ChessApp({
             <OutgoingChallengeCard
               challenge={globalOutgoing}
               onCancel={handleGlobalCancelChallenge}
+              onDismiss={() => setGlobalOutgoing(null)}
               isCancelling={isCancellingGlobal}
             />
           )}
