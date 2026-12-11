@@ -46,7 +46,7 @@ function mapFirestoreDocToPublicProfile(uid: string, data: Record<string, any>):
       ? data.ratings.rapid
       : typeof data.rating === "number"
       ? data.rating
-      : 1500;
+      : 0;
   const overall = data.stats?.overall;
   const wins = overall?.totalWins ?? data.stats?.wins ?? 0;
   const losses = overall?.totalLosses ?? data.stats?.losses ?? 0;
@@ -236,7 +236,7 @@ export class FirestoreFriendService implements ChessFriendService {
       const rtdbPres = presOutcome.status === "fulfilled" ? presOutcome.value : null;
 
       const docStatus = data.status as "online" | "offline" | "in_game" | "idle" | undefined;
-      const recentlyActive = typeof data.updatedAt === "number" && Date.now() - data.updatedAt < 10 * 60 * 1000;
+      const recentlyActive = typeof data.updatedAt === "number" && Date.now() - data.updatedAt < 3 * 60 * 1000;
       const effectiveStatus: "online" | "offline" | "in_game" | "idle" =
         rtdbPres && rtdbPres.state !== "offline"
           ? rtdbPres.state

@@ -86,7 +86,7 @@ export default function PlayerProfileModal({ isOpen, onClose }: PlayerProfileMod
   };
 
   const avatarUrl = profile.customAvatarUrl || profile.photoURL;
-  const rapidElo = profile.ratings?.rapid ?? profile.rating ?? 1500;
+  const rapidElo = profile.ratings?.rapid ?? profile.rating ?? 0;
   const rankInfo = computePlayerRank(rapidElo);
   const stats = profile.stats?.overall || {
     totalGames: 0,
@@ -211,7 +211,7 @@ export default function PlayerProfileModal({ isOpen, onClose }: PlayerProfileMod
               {/* Ratings */}
               <div>
                 <div className="text-xs font-semibold mb-2" style={{ color: palette.textSecondary }}>
-                  Ratings (ELO)
+                  Ratings (EPA)
                 </div>
                 <div className="grid grid-cols-3 gap-2.5">
                   {[

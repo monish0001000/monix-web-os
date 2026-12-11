@@ -145,7 +145,7 @@ export default function ChessHomeDashboard({
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  const rating = profile?.ratings?.rapid ?? matchProfile?.rating ?? 1500;
+  const rating = profile?.ratings?.rapid ?? matchProfile?.rating ?? 0;
   const rankInfo = computePlayerRank(rating);
   const overallStats = profile?.stats?.overall;
   const gamesPlayed = overallStats?.totalGames ?? matchProfile?.gamesPlayed ?? 0;
@@ -172,17 +172,17 @@ export default function ChessHomeDashboard({
   ];
 
   return (
-    <div className="min-h-full p-4 sm:p-6 max-w-6xl mx-auto space-y-6" style={{ color: palette.textPrimary }}>
+    <div className="min-h-full p-2.5 sm:p-6 max-w-6xl mx-auto space-y-4 sm:space-y-6" style={{ color: palette.textPrimary }}>
       {/* Section Navigation */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 max-w-full">
           {navItems.map((item) => {
             const active = activeSection === item.id;
             return (
               <button
                 key={item.id}
                 onClick={() => setActiveSection(item.id)}
-                className="flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold border transition-all"
+                className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-semibold border transition-all whitespace-nowrap shrink-0"
                 style={{
                   background: active ? palette.accent : palette.surface,
                   borderColor: active ? palette.accent : palette.surfaceBorder,
@@ -337,7 +337,7 @@ export default function ChessHomeDashboard({
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {[
-                  { label: "Rating", value: rating, sub: "Rapid ELO" },
+                  { label: "EPA Points", value: rating, sub: "Rapid EPA" },
                   { label: "Win Rate", value: `${winRate}%`, sub: `${wins}W / ${losses}L / ${draws}D` },
                   { label: "Games", value: gamesPlayed, sub: "Completed" },
                   { label: "Win Streak", value: currentStreak, sub: `Best: ${bestStreak}` },
@@ -474,14 +474,14 @@ export default function ChessHomeDashboard({
                       @{profile.username}
                     </div>
                     <div className="text-xs font-bold mt-0.5" style={{ color: palette.accentText }}>
-                      {rating} ELO • {rankInfo.rank}
+                      {rating} EPA • {rankInfo.rank}
                     </div>
                   </div>
                 </div>
               ) : (
                 <div className="space-y-2.5">
                   <p className="text-xs" style={{ color: palette.textMuted }}>
-                    Sign in with Google to save your ELO, match history, and challenge friends across devices.
+                    Sign in with Google to save your EPA points, match history, and challenge friends across devices.
                   </p>
                   {authState === "error" && authError && (
                     <div
@@ -681,7 +681,7 @@ export default function ChessHomeDashboard({
                         <div className="min-w-0">
                           <div className="text-xs font-bold truncate">{f.name}</div>
                           <div className="text-[11px] flex items-center gap-1.5" style={{ color: palette.textMuted }}>
-                            <span>{f.rating || 1500} ELO</span>
+                            <span>{f.rating ?? 0} EPA</span>
                             <span>•</span>
                             <span className={online ? "text-emerald-600 font-semibold" : ""}>
                               {online ? "Online" : "Offline"}
@@ -886,7 +886,7 @@ export default function ChessHomeDashboard({
                       </span>
                       <div>
                         <div className="text-xs font-bold">
-                          vs {opp.displayName} ({opp.rating} ELO)
+                          vs {opp.displayName} ({opp.rating ?? 0} EPA)
                         </div>
                         <div className="text-[11px]" style={{ color: palette.textMuted }}>
                           {isWhite ? "White" : "Black"} • {m.moves.length} moves • {m.termination}

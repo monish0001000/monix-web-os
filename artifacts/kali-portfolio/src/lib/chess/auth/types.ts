@@ -173,7 +173,7 @@ export const USERNAME_POLICY = {
   ]),
 };
 
-export function createDefaultCategoryStats(initialRating = 1500): RatingCategoryStats {
+export function createDefaultCategoryStats(initialRating = 0): RatingCategoryStats {
   return {
     rating: initialRating,
     rd: 350,
@@ -191,10 +191,10 @@ export function createDefaultPlayerStats(uid: string): PlayerStatistics {
   const now = Date.now();
   return {
     uid,
-    bullet: createDefaultCategoryStats(1500),
-    blitz: createDefaultCategoryStats(1500),
-    rapid: createDefaultCategoryStats(1500),
-    daily: createDefaultCategoryStats(1500),
+    bullet: createDefaultCategoryStats(0),
+    blitz: createDefaultCategoryStats(0),
+    rapid: createDefaultCategoryStats(0),
+    daily: createDefaultCategoryStats(0),
     pve: {
       gamesPlayed: 0,
       wins: 0,

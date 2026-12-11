@@ -119,7 +119,7 @@ export default function ChessAuthPill({ onOpenProfile }: ChessAuthPillProps) {
 
   if (authState === "authenticated" && profile) {
     const avatarUrl = profile.customAvatarUrl || profile.photoURL;
-    const ratingDisplay = profile.ratings?.rapid ?? profile.ratings?.blitz ?? profile.rating ?? 1500;
+    const ratingDisplay = profile.ratings?.rapid ?? profile.ratings?.blitz ?? profile.rating ?? 0;
 
     return (
       <button
@@ -166,7 +166,7 @@ export default function ChessAuthPill({ onOpenProfile }: ChessAuthPillProps) {
             color: palette.accentText,
           }}
         >
-          <span>{ratingDisplay}</span>
+          <span>{ratingDisplay} EPA</span>
         </div>
 
         <span className="w-2 h-2 rounded-full bg-emerald-500" />

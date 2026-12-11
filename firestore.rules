@@ -89,11 +89,11 @@ service cloud.firestore {
         !('email' in request.resource.data) &&
         !('role' in request.resource.data) &&
         !('clearance' in request.resource.data) &&
-        request.resource.data.ratings.rapid == 1500 &&
-        request.resource.data.ratings.blitz == 1500 &&
-        request.resource.data.ratings.bullet == 1500 &&
-        (!('rating' in request.resource.data) || request.resource.data.rating == 1500) &&
-        (!('points' in request.resource.data) || request.resource.data.points == 1500) &&
+        request.resource.data.ratings.rapid in [0, 1500] &&
+        request.resource.data.ratings.blitz in [0, 1500] &&
+        request.resource.data.ratings.bullet in [0, 1500] &&
+        (!('rating' in request.resource.data) || request.resource.data.rating in [0, 1500]) &&
+        (!('points' in request.resource.data) || request.resource.data.points in [0, 1500]) &&
         request.resource.data.stats.overall.totalGames == 0 &&
         request.resource.data.stats.overall.totalWins == 0 &&
         request.resource.data.stats.overall.totalLosses == 0 &&
@@ -161,7 +161,14 @@ service cloud.firestore {
 
     // ── Friend Relationships ────────────────────────────────────────────────
     match /friends/{relationId} {
-      allow read: if isSignedIn() &&
+      allow get: if isSignedIn() &&
+        (resource == null
+          ? (relationId.matches('^' + request.auth.uid + '_.*') ||
+             relationId.matches('.*_' + request.auth.uid + '$'))
+          : (request.auth.uid == resource.data.userAId ||
+             request.auth.uid == resource.data.userBId));
+
+      allow list: if isSignedIn() &&
         (request.auth.uid == resource.data.userAId || request.auth.uid == resource.data.userBId);
 
       allow create: if isSignedIn() &&

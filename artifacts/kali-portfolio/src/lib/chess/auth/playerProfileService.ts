@@ -240,7 +240,7 @@ export class PlayerProfileService {
         }
       );
 
-      const initialElo = 1500;
+      const initialElo = 0;
       const newProfile: ChessPlayerProfile = {
         uid,
         username: chosenUsername,
@@ -335,7 +335,7 @@ export class PlayerProfileService {
       async (c) => Boolean(reservedLocal[c.toLowerCase()])
     );
 
-    const initialElo = 1500;
+    const initialElo = 0;
     const newProfile: ChessPlayerProfile = {
       uid,
       username: chosenUsername,

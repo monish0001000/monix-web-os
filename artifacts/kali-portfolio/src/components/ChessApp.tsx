@@ -11,6 +11,8 @@ import {
   type ChessThemeMode,
 } from "./chess/chessTheme";
 import { useChessAuth } from "@/lib/chess/auth/useChessAuth";
+import { getChessFirebase } from "@/lib/chess/firebase";
+import { doc, updateDoc } from "firebase/firestore";
 import type { FriendPresence, TimeControl } from "@/lib/chess/types";
 import { Trophy, Swords, Sun, Moon, Crown } from "lucide-react";
 
@@ -55,6 +57,43 @@ export default function ChessApp({
     return unsub;
   }, [initializeAuth]);
 
+  // Lightweight Firestore presence heartbeat so online status syncs across users without RTDB
+  useEffect(() => {
+    const uid = user?.uid;
+    if (!uid) return;
+    const { db, isConfigured } = getChessFirebase();
+    if (!db || !isConfigured) return;
+
+    const profileRef = doc(db, "chess_profiles", uid);
+    const publishStatus = (status: "online" | "offline") => {
+      updateDoc(profileRef, { status, updatedAt: Date.now() }).catch(() => {});
+    };
+
+    publishStatus("online");
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        publishStatus("online");
+      }
+    }, 45_000);
+
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        publishStatus("online");
+      }
+    };
+    const handlePageHide = () => publishStatus("offline");
+
+    document.addEventListener("visibilitychange", handleVisibility);
+    window.addEventListener("pagehide", handlePageHide);
+
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleVisibility);
+      window.removeEventListener("pagehide", handlePageHide);
+      publishStatus("offline");
+    };
+  }, [user?.uid]);
+
   const myUserId = useMemo(() => {
     if (profile?.uid) return profile.uid;
     if (user?.uid) return user.uid;
@@ -98,11 +137,11 @@ export default function ChessApp({
         >
           {/* Top Navigation Bar */}
           <div
-            className="flex items-center justify-between px-4 py-2.5 border-b shrink-0 z-10 gap-3"
+            className="flex flex-wrap items-center justify-between px-2.5 sm:px-4 py-2 border-b shrink-0 z-10 gap-2"
             style={{ background: palette.surface, borderColor: palette.surfaceBorder }}
           >
-            <div className="flex items-center gap-3">
-              <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                 <div
                   className="w-7 h-7 rounded-lg flex items-center justify-center text-white shadow-xs"
                   style={{ background: palette.accent }}
@@ -114,35 +153,35 @@ export default function ChessApp({
                 </span>
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1 sm:gap-1.5">
                 <button
                   onClick={() => setActiveTab("dashboard")}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border transition-all"
+                  className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold rounded-xl border transition-all whitespace-nowrap"
                   style={{
                     background: activeTab === "dashboard" ? palette.accentBg : "transparent",
                     borderColor: activeTab === "dashboard" ? palette.accentBorder : "transparent",
                     color: activeTab === "dashboard" ? palette.accentText : palette.textSecondary,
                   }}
                 >
-                  <Trophy className="w-3.5 h-3.5" />
+                  <Trophy className="w-3.5 h-3.5 shrink-0" />
                   <span>Home Hub</span>
                 </button>
                 <button
                   onClick={() => setActiveTab("play")}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border transition-all"
+                  className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold rounded-xl border transition-all whitespace-nowrap"
                   style={{
                     background: activeTab === "play" ? palette.accentBg : "transparent",
                     borderColor: activeTab === "play" ? palette.accentBorder : "transparent",
                     color: activeTab === "play" ? palette.accentText : palette.textSecondary,
                   }}
                 >
-                  <Swords className="w-3.5 h-3.5" />
+                  <Swords className="w-3.5 h-3.5 shrink-0" />
                   <span>Play Board</span>
                 </button>
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <ChessAuthPill onOpenProfile={() => setShowProfileModal(true)} />
 
               <button

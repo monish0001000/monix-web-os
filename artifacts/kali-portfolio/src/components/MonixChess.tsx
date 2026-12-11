@@ -1990,7 +1990,7 @@ export default function MonixChess({
       )}
 
       {/* ── Main layout ── */}
-      <div className="relative z-10 flex-1 flex flex-col lg:flex-row gap-3 p-2.5 sm:p-3 lg:p-4 items-start justify-center">
+      <div className="relative z-10 flex-1 flex flex-col lg:flex-row gap-2.5 sm:gap-3 p-2 sm:p-3 lg:p-4 items-center lg:items-start justify-center overflow-x-hidden">
 
         {/* Left / top panel */}
         <div className="w-full lg:w-48 xl:w-52 order-2 lg:order-1 flex flex-row lg:flex-col gap-2">
@@ -2009,8 +2009,8 @@ export default function MonixChess({
               {gameState.mode === "pvp" && (
                 <div className="text-[10px]" style={{ color: th.textMuted }}>Player 2</div>
               )}
-              {isOnline && activeMatch?.blackPlayer.rating && (
-                <div className="text-[10px]" style={{ color: th.textMuted }}>{activeMatch.blackPlayer.rating} ELO</div>
+              {isOnline && activeMatch?.blackPlayer.rating !== undefined && (
+                <div className="text-[10px]" style={{ color: th.textMuted }}>{activeMatch.blackPlayer.rating} EPA</div>
               )}
             </div>
             <div
@@ -2028,9 +2028,9 @@ export default function MonixChess({
         </div>
 
         {/* Board column */}
-        <div className="order-1 lg:order-2 w-full flex flex-col items-center" style={{ maxWidth: "min(100%, 560px)" }}>
+        <div className="order-1 lg:order-2 w-full flex flex-col items-center px-0.5 sm:px-0" style={{ maxWidth: "min(100%, 540px)" }}>
           {/* File labels top */}
-          <div className="flex w-full mb-0.5" style={{ paddingLeft: "20px" }}>
+          <div className="flex w-full mb-0.5 pl-[14px] sm:pl-[20px] pr-[14px] sm:pr-[20px]">
             {files.map((f) => (
               <div key={f} className="flex-1 text-center text-[9px] font-mono" style={{ color: th.textMuted }}>{f}</div>
             ))}
@@ -2038,25 +2038,25 @@ export default function MonixChess({
 
           <div className="flex w-full">
             {/* Rank labels left */}
-            <div className="flex flex-col justify-around mr-0.5" style={{ width: "20px" }}>
+            <div className="flex flex-col justify-around mr-0.5 w-[14px] sm:w-[20px] shrink-0">
               {ranks.map((r) => (
-                <div key={r} className="text-[9px] font-mono text-right pr-1 leading-none" style={{ color: th.textMuted }}>{r}</div>
+                <div key={r} className="text-[9px] font-mono text-right pr-0.5 sm:pr-1 leading-none" style={{ color: th.textMuted }}>{r}</div>
               ))}
             </div>
 
             {/* Board */}
-            <div className="flex-1">{renderBoard(gameState.phase === "review" ? reviewBoard : undefined)}</div>
+            <div className="flex-1 min-w-0">{renderBoard(gameState.phase === "review" ? reviewBoard : undefined)}</div>
 
             {/* Rank labels right */}
-            <div className="flex flex-col justify-around ml-0.5" style={{ width: "20px" }}>
+            <div className="flex flex-col justify-around ml-0.5 w-[14px] sm:w-[20px] shrink-0">
               {ranks.map((r) => (
-                <div key={r} className="text-[9px] font-mono pl-1 leading-none" style={{ color: th.textMuted }}>{r}</div>
+                <div key={r} className="text-[9px] font-mono pl-0.5 sm:pl-1 leading-none" style={{ color: th.textMuted }}>{r}</div>
               ))}
             </div>
           </div>
 
           {/* File labels bottom */}
-          <div className="flex w-full mt-0.5" style={{ paddingLeft: "20px" }}>
+          <div className="flex w-full mt-0.5 pl-[14px] sm:pl-[20px] pr-[14px] sm:pr-[20px]">
             {files.map((f) => (
               <div key={f} className="flex-1 text-center text-[9px] font-mono" style={{ color: th.textMuted }}>{f}</div>
             ))}
@@ -2230,8 +2230,8 @@ export default function MonixChess({
               {gameState.mode === "pvp" && (
                 <div className="text-[10px]" style={{ color: th.textMuted }}>Player 1</div>
               )}
-              {isOnline && activeMatch?.whitePlayer.rating && (
-                <div className="text-[10px]" style={{ color: th.textMuted }}>{activeMatch.whitePlayer.rating} ELO</div>
+              {isOnline && activeMatch?.whitePlayer.rating !== undefined && (
+                <div className="text-[10px]" style={{ color: th.textMuted }}>{activeMatch.whitePlayer.rating} EPA</div>
               )}
             </div>
             <div

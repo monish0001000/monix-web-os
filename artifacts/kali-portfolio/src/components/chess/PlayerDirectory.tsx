@@ -44,7 +44,9 @@ export default function PlayerDirectory({
   const friendService = useMemo(() => getChessFriendService(), [authState]);
   const presenceService = useMemo(() => getChessPresenceService(), []);
 
-  const [players, setPlayers] = useState<PlayerPublicProfile[]>([]);
+  const [players, setPlayers] = useState<
+    Array<PlayerPublicProfile & { onlineStatus?: string; statusLabel?: string }>
+  >([]);
   const [friends, setFriends] = useState<FriendPresence[]>([]);
   const [incomingRequests, setIncomingRequests] = useState<FriendRequestItem[]>([]);
   const [outgoingRequests, setOutgoingRequests] = useState<FriendRequestItem[]>([]);
@@ -149,8 +151,12 @@ export default function PlayerDirectory({
   );
 
   const isPlayerOnline = useCallback(
-    (uid: string): boolean => {
-      const f = friends.find((fr) => fr.id === uid);
+    (player: PlayerPublicProfile & { onlineStatus?: string; statusLabel?: string }): boolean => {
+      if (player.onlineStatus === "online" || player.onlineStatus === "in_game") {
+        return true;
+      }
+      if (player.statusLabel === "Online") return true;
+      const f = friends.find((fr) => fr.id === player.uid);
       return f ? f.status === "online" || f.status === "in-game" : false;
     },
     [friends]
@@ -303,14 +309,14 @@ export default function PlayerDirectory({
         <div className={`grid gap-2.5 ${compact ? "grid-cols-1" : "grid-cols-1 md:grid-cols-2"}`}>
           {filteredPlayers.map((player) => {
             const rel = getRelationshipStatus(player.uid);
-            const online = isPlayerOnline(player.uid);
+            const online = isPlayerOnline(player);
             const rankInfo = computePlayerRank(player.rating);
             const isBusy = busyUid === player.uid;
 
             return (
               <div
                 key={player.uid}
-                className="p-3 rounded-xl border flex items-center justify-between gap-3 transition-all"
+                className="p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 transition-all"
                 style={{
                   background: palette.surface,
                   borderColor: palette.surfaceBorder,
@@ -334,7 +340,7 @@ export default function PlayerDirectory({
                     />
                   </div>
 
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="text-sm font-bold truncate" style={{ color: palette.textPrimary }}>
                         {player.displayName}
@@ -346,7 +352,7 @@ export default function PlayerDirectory({
 
                     <div className="flex items-center gap-2 mt-0.5 flex-wrap text-[11px]">
                       <span className="font-bold tabular-nums" style={{ color: palette.accentText }}>
-                        {player.rating} ELO
+                        {player.rating} EPA
                       </span>
                       <span style={{ color: rankInfo.tierColor }} className="font-semibold">
                         {player.rank || rankInfo.rank}
@@ -365,7 +371,7 @@ export default function PlayerDirectory({
                 </div>
 
                 {/* Relationship / Action */}
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex items-center gap-1.5 shrink-0 w-full sm:w-auto justify-end flex-wrap">
                   {rel.label === "Already Friends" && (
                     <span
                       className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold"

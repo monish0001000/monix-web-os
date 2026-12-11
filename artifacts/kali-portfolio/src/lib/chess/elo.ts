@@ -4,11 +4,11 @@ import {
   ChessRatingLedgerEntry,
 } from "./types";
 
-export const INITIAL_RATING = 1200;
+export const INITIAL_RATING = 0;
 export const PROVISIONAL_THRESHOLD = 10;
 export const K_PROVISIONAL = 32;
 export const K_ESTABLISHED = 16;
-export const MIN_RATING = 100;
+export const MIN_RATING = 0;
 export const MIN_MOVES_FOR_RATED = 2; // games aborted before 2 ply (1 full turn) have no rating impact
 
 export const POINTS_WIN = 25;

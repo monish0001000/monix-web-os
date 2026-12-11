@@ -106,7 +106,8 @@ export function getChessFirebase(): ChessFirebaseClient {
         });
 
     const auth = getAuth(app);
-    const db = getFirestore(app);
+    const databaseId = env.VITE_FIREBASE_DATABASE_ID?.trim();
+    const db = databaseId ? getFirestore(app, databaseId) : getFirestore(app);
     const rtdb = databaseURL ? getDatabase(app) : null;
 
     // Ensure session persistence survives tab reload, window closure, and return visits
