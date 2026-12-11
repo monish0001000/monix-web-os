@@ -246,7 +246,6 @@ export function BrowserContent({
         const parsed = new URL(tab.url);
         const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
         const knownBlockedHosts = [
-          'google.com',
           'github.com',
           'x.com',
           'twitter.com',
@@ -257,9 +256,11 @@ export function BrowserContent({
           'stackoverflow.com',
           'news.ycombinator.com',
         ];
-        const isKnownBlocked = knownBlockedHosts.some(
-          (h) => host === h || host.endsWith(`.${h}`)
-        );
+        const isGoogleWithoutIgu =
+          (host === 'google.com' || host.endsWith('.google.com')) && !parsed.searchParams.has('igu');
+        const isKnownBlocked =
+          isGoogleWithoutIgu ||
+          knownBlockedHosts.some((h) => host === h || host.endsWith(`.${h}`));
         if (isKnownBlocked) {
           setFrameBlockedReason(
             `${parsed.hostname} sends X-Frame-Options / CSP frame-ancestors headers that block embedded iframes.`

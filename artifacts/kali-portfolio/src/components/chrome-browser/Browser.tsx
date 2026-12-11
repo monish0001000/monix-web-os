@@ -13,6 +13,7 @@ import { BookmarksBar } from './BookmarksBar';
 import { BrowserContent } from './BrowserContent';
 import { AIPanel } from './AIPanel';
 import {
+  DEFAULT_GOOGLE_HOME_URL,
   deriveTabMeta,
   loadPreferences,
   parseOmniboxInput,
@@ -44,13 +45,16 @@ export function Browser() {
         }
       }
     } catch {}
+    const home = preferences.homePage || DEFAULT_GOOGLE_HOME_URL;
+    const homeMeta = deriveTabMeta(home);
     return [
       {
         id: '1',
-        title: 'New Tab',
-        url: 'chrome://newtab',
-        isLoading: false,
-        history: ['chrome://newtab'],
+        title: homeMeta.title || 'Google',
+        favicon: homeMeta.favicon,
+        url: home,
+        isLoading: !home.startsWith('chrome://'),
+        history: [home],
         historyIndex: 0,
         mode: preferences.defaultMode,
         reloadKey: 0,
@@ -61,10 +65,11 @@ export function Browser() {
   const [incognitoTabs, setIncognitoTabs] = useState<Tab[]>([
     {
       id: 'incognito-1',
-      title: 'New Incognito Tab',
-      url: 'chrome://newtab',
-      isLoading: false,
-      history: ['chrome://newtab'],
+      title: 'Google',
+      favicon: 'https://www.google.com/favicon.ico',
+      url: DEFAULT_GOOGLE_HOME_URL,
+      isLoading: true,
+      history: [DEFAULT_GOOGLE_HOME_URL],
       historyIndex: 0,
       mode: preferences.defaultMode,
       reloadKey: 0,
@@ -222,7 +227,7 @@ export function Browser() {
 
   // ── Tab Management ────────────────────────────────────────────────────────
   const handleAddTab = useCallback(
-    (initialUrl = 'chrome://newtab') => {
+    (initialUrl = preferences.homePage || DEFAULT_GOOGLE_HOME_URL) => {
       const meta = deriveTabMeta(initialUrl);
       const newTab: Tab = {
         id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -238,7 +243,7 @@ export function Browser() {
       setTabs((prev) => [...prev, newTab]);
       setActiveTabId(newTab.id);
     },
-    [preferences.defaultMode, setTabs, setActiveTabId]
+    [preferences.defaultMode, preferences.homePage, setTabs, setActiveTabId]
   );
 
   const handleCloseTab = useCallback(
@@ -246,12 +251,15 @@ export function Browser() {
       e?.stopPropagation();
       setTabs((prev) => {
         if (prev.length === 1) {
+          const home = preferences.homePage || DEFAULT_GOOGLE_HOME_URL;
+          const homeMeta = deriveTabMeta(home);
           const resetTab: Tab = {
             id: Date.now().toString(),
-            title: 'New Tab',
-            url: 'chrome://newtab',
-            isLoading: false,
-            history: ['chrome://newtab'],
+            title: homeMeta.title || 'Google',
+            favicon: homeMeta.favicon,
+            url: home,
+            isLoading: !home.startsWith('chrome://'),
+            history: [home],
             historyIndex: 0,
             mode: preferences.defaultMode,
             reloadKey: 0,
@@ -658,7 +666,7 @@ export function Browser() {
   const handleBrowserKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 't') {
       e.preventDefault();
-      handleAddTab('chrome://newtab');
+      handleAddTab(preferences.homePage || DEFAULT_GOOGLE_HOME_URL);
     } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'w') {
       e.preventDefault();
       handleCloseTab(activeTabId);
@@ -692,7 +700,7 @@ export function Browser() {
           activeTabId={activeTabId}
           onTabClick={setActiveTabId}
           onCloseTab={handleCloseTab}
-          onAddTab={() => handleAddTab('chrome://newtab')}
+          onAddTab={() => handleAddTab(preferences.homePage || DEFAULT_GOOGLE_HOME_URL)}
           onReorderTabs={handleReorderTabs}
           onDuplicateTab={handleDuplicateTab}
           onReloadTab={handleReloadTab}

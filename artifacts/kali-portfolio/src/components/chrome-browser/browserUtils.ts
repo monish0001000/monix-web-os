@@ -9,10 +9,12 @@ import {
 export const PREFS_STORAGE_KEY = 'monix_browser_prefs';
 export const THEME_STORAGE_KEY = 'monix_browser_theme';
 
+export const DEFAULT_GOOGLE_HOME_URL = 'https://www.google.com/?igu=1&hl=en';
+
 export const DEFAULT_PREFERENCES: BrowserPreferences = {
   theme: 'light',
   searchEngine: 'google',
-  homePage: 'chrome://newtab',
+  homePage: DEFAULT_GOOGLE_HOME_URL,
   showBookmarksBar: true,
   defaultMode: 'proxy',
   askSaveLocation: false,
