@@ -29,7 +29,7 @@ const ParticipantVideo = ({ participant }: { participant: CallParticipant }) => 
   }, [participant.stream, participant.status]);
 
   return (
-    <div className="relative bg-black border border-[#1a1a1a] overflow-hidden flex-1 min-h-[150px] min-w-[200px]">
+    <div className="relative bg-black border border-[#1a1a1a] overflow-hidden flex-1 min-h-[140px] sm:min-h-[150px] min-w-0 sm:min-w-[200px]">
       {participant.stream && participant.status !== 'on-hold' ? (
         <video ref={videoRef} autoPlay playsInline className="w-full h-full object-cover grayscale contrast-125 brightness-90" />
       ) : (
@@ -68,8 +68,8 @@ export default function CommVideoCall({
   if (status === 'incoming') {
     return (
       /* CRITICAL: absolute (not fixed) so it stays inside the OS window */
-      <div className="absolute inset-0 z-[200] flex items-center justify-center bg-black/80 backdrop-blur-sm">
-        <div className="bg-[rgba(10,10,10,0.9)] border border-[rgba(0,255,255,0.2)] backdrop-blur-xl p-8 max-w-sm w-full text-center">
+      <div className="absolute inset-0 z-[200] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+        <div className="bg-[rgba(10,10,10,0.9)] border border-[rgba(0,255,255,0.2)] backdrop-blur-xl p-5 sm:p-8 max-w-sm w-full text-center">
           <div className="w-20 h-20 mx-auto rounded-full bg-[rgba(0,255,255,0.2)] border-2 border-[#00ffff] flex items-center justify-center mb-6 animate-pulse">
             <Phone size={32} className="text-[#00ffff]" />
           </div>
@@ -91,8 +91,8 @@ export default function CommVideoCall({
   const peersToInvite = availablePeers.filter(p => !participants.some(part => part.id === p.id));
 
   return (
-    <div className="bg-[rgba(10,10,10,0.85)] backdrop-blur-xl border-b border-[#1a1a1a] p-4 shadow-lg shrink-0">
-      <div className="flex items-center justify-between mb-4">
+    <div className="bg-[rgba(10,10,10,0.85)] backdrop-blur-xl border-b border-[#1a1a1a] p-3 sm:p-4 shadow-lg shrink-0">
+      <div className="flex items-center justify-between gap-2 mb-3 sm:mb-4">
         <div className="flex items-center gap-2">
           <div className={`w-2 h-2 rounded-full ${status === 'on-hold' ? 'bg-[#10b981]' : 'bg-[#ff003c]'} animate-pulse`} />
           <span className={`uppercase tracking-widest text-sm font-bold ${status === 'on-hold' ? 'text-[#10b981]' : status === 'outgoing' ? 'text-[#00ffff] animate-pulse' : 'text-[#ff003c]'}`}>
@@ -122,9 +122,9 @@ export default function CommVideoCall({
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-4 max-h-[55vh] overflow-y-auto">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap gap-2.5 sm:gap-4 max-h-[45vh] sm:max-h-[55vh] overflow-y-auto">
         {participants.map(p => <ParticipantVideo key={p.id} participant={p} />)}
-        <div className="relative bg-black border border-[#1a1a1a] overflow-hidden flex-1 min-h-[150px] min-w-[200px] max-w-[300px]">
+        <div className="relative bg-black border border-[#1a1a1a] overflow-hidden flex-1 min-h-[140px] sm:min-h-[150px] min-w-0 sm:min-w-[200px] lg:max-w-[300px]">
           {localStream ? (
             <video ref={localVideoRef} autoPlay playsInline muted className="w-full h-full object-cover grayscale contrast-125 brightness-90" />
           ) : (

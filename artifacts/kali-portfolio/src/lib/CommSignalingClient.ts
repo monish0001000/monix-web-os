@@ -44,8 +44,8 @@ const STORAGE_KEY_FIREBASE_URL = 'monix_comm_firebase_url';
 export function getSavedCommBackend(): CommBackendType {
   const saved = localStorage.getItem(STORAGE_KEY_BACKEND) as CommBackendType;
   if (saved === 'supabase' || saved === 'firebase' || saved === 'mesh') return saved;
-  // Default to fast zero-config mesh relay
-  return 'mesh';
+  // Default to Supabase Realtime when configured so cross-device messaging works out of the box
+  return supabaseReady ? 'supabase' : 'mesh';
 }
 
 export function saveCommBackend(backend: CommBackendType) {

@@ -100,6 +100,33 @@ export default function SecureCommApp({
     setLocalPeer({ id, alias });
   };
 
+  const setupDataChannel = (dc: RTCDataChannel, peerId: string) => {
+    dc.bufferedAmountLowThreshold = 512 * 1024;
+    dataChannelsRef.current.set(peerId, dc);
+    dc.onopen = () => console.log('Data channel open with', peerId);
+    dc.onclose = () => { dataChannelsRef.current.delete(peerId); dataPcsRef.current.delete(peerId); };
+    dc.onmessage = (event) => {
+      const data = JSON.parse(event.data);
+      if (data.type === 'file-start') {
+        incomingFilesRef.current[data.fileId] = { chunks: new Array(data.totalChunks).fill(''), received: 0, total: data.totalChunks, fileName: data.fileName, fileType: data.fileType, from: peerId };
+      } else if (data.type === 'file-chunk') {
+        const fileData = incomingFilesRef.current[data.fileId];
+        if (fileData && !fileData.chunks[data.chunkIndex]) {
+          fileData.chunks[data.chunkIndex] = data.chunk;
+          fileData.received++;
+          setFileProgress(prev => ({ ...prev, [data.fileId]: Math.round((fileData.received / fileData.total) * 100) }));
+        }
+      } else if (data.type === 'file-end') {
+        const fileData = incomingFilesRef.current[data.fileId];
+        if (fileData) {
+          handleIncomingMessage({ id: data.fileId, from: fileData.from, to: localPeer?.id || '', content: `Received file: ${fileData.fileName}`, timestamp: Date.now(), status: 'delivered', imageBase64: fileData.chunks.join(''), fileName: fileData.fileName });
+          setFileProgress(prev => { const n = { ...prev }; delete n[data.fileId]; return n; });
+          delete incomingFilesRef.current[data.fileId];
+        }
+      }
+    };
+  };
+
   useEffect(() => {
     if (!localPeer) return;
 
@@ -110,41 +137,14 @@ export default function SecureCommApp({
     });
     channelRef.current = channel;
 
-    const setupDataChannel = (dc: RTCDataChannel, peerId: string) => {
-      dc.bufferedAmountLowThreshold = 512 * 1024;
-      dataChannelsRef.current.set(peerId, dc);
-      dc.onopen = () => console.log('Data channel open with', peerId);
-      dc.onclose = () => { dataChannelsRef.current.delete(peerId); dataPcsRef.current.delete(peerId); };
-      dc.onmessage = (event) => {
-        const data = JSON.parse(event.data);
-        if (data.type === 'file-start') {
-          incomingFilesRef.current[data.fileId] = { chunks: new Array(data.totalChunks).fill(''), received: 0, total: data.totalChunks, fileName: data.fileName, fileType: data.fileType, from: peerId };
-        } else if (data.type === 'file-chunk') {
-          const fileData = incomingFilesRef.current[data.fileId];
-          if (fileData && !fileData.chunks[data.chunkIndex]) {
-            fileData.chunks[data.chunkIndex] = data.chunk;
-            fileData.received++;
-            setFileProgress(prev => ({ ...prev, [data.fileId]: Math.round((fileData.received / fileData.total) * 100) }));
-          }
-        } else if (data.type === 'file-end') {
-          const fileData = incomingFilesRef.current[data.fileId];
-          if (fileData) {
-            handleIncomingMessage({ id: data.fileId, from: fileData.from, to: localPeer.id, content: `Received file: ${fileData.fileName}`, timestamp: Date.now(), status: 'delivered', imageBase64: fileData.chunks.join(''), fileName: fileData.fileName });
-            setFileProgress(prev => { const n = { ...prev }; delete n[data.fileId]; return n; });
-            delete incomingFilesRef.current[data.fileId];
-          }
-        }
-      };
-    };
-
     channel
       .on('presence', { event: 'sync' }, () => {
         const state = channel.presenceState();
         const onlinePeers: Peer[] = [];
         for (const id in state) {
-          if (id !== localPeer.id) {
-            // @ts-ignore
-            onlinePeers.push({ id, alias: state[id][0].alias });
+          const entry = state[id]?.[0];
+          if (id !== localPeer.id && entry?.alias) {
+            onlinePeers.push({ id, alias: entry.alias });
           }
         }
         setPeers(onlinePeers);
@@ -271,7 +271,7 @@ export default function SecureCommApp({
     pc.ondatachannel = () => {};
     if (localPeer!.id < peerId) {
       const dc = pc.createDataChannel('fileTransfer');
-      dataChannelsRef.current.set(peerId, dc);
+      setupDataChannel(dc, peerId);
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
       channelRef.current?.send({ type: 'broadcast', event: 'webrtc_data_signal', payload: { type: 'offer', from: localPeer!.id, to: peerId, payload: { offer } } });
@@ -288,28 +288,54 @@ export default function SecureCommApp({
   const handleSendFile = (file: File) => {
     if (!localPeer || !activeChat || !channelRef.current) return;
     const dc = dataChannelsRef.current.get(activeChat.id);
-    if (!dc || dc.readyState !== 'open') { alert('Establishing secure data link... Please try again.'); initiateDataConnection(activeChat.id); return; }
+    const useBroadcastFallback = !dc || dc.readyState !== 'open';
+    if (useBroadcastFallback && file.size > 2 * 1024 * 1024) {
+      showCallNotification('Establishing P2P link for large file... Retry in 2s.');
+      initiateDataConnection(activeChat.id);
+      return;
+    }
     const fileId = crypto.randomUUID();
-    const chunkSize = 65535;
+    const chunkSize = useBroadcastFallback ? 32768 : 65535;
     const reader = new FileReader();
     reader.onload = async (e) => {
       const base64 = e.target?.result as string;
       const totalChunks = Math.ceil(base64.length / chunkSize);
       setFileProgress(prev => ({ ...prev, [fileId]: 0 }));
-      dc.send(JSON.stringify({ type: 'file-start', fileId, fileName: file.name, fileType: file.type, totalChunks }));
+      if (!useBroadcastFallback && dc) {
+        dc.send(JSON.stringify({ type: 'file-start', fileId, fileName: file.name, fileType: file.type, totalChunks }));
+      }
       let offset = 0, chunkIndex = 0;
-      const sendNextChunk = () => {
+      const sendNextChunk = async () => {
         while (offset < base64.length) {
-          if (dc.bufferedAmount > 1024 * 1024) { dc.onbufferedamountlow = () => { dc.onbufferedamountlow = null; sendNextChunk(); }; return; }
-          dc.send(JSON.stringify({ type: 'file-chunk', fileId, chunkIndex, chunk: base64.slice(offset, offset + chunkSize) }));
+          if (!useBroadcastFallback && dc) {
+            if (dc.bufferedAmount > 1024 * 1024) { dc.onbufferedamountlow = () => { dc.onbufferedamountlow = null; void sendNextChunk(); }; return; }
+            dc.send(JSON.stringify({ type: 'file-chunk', fileId, chunkIndex, chunk: base64.slice(offset, offset + chunkSize) }));
+          } else if (channelRef.current) {
+            await channelRef.current.send({
+              type: 'broadcast',
+              event: 'file_chunk',
+              payload: {
+                fileId,
+                chunkIndex,
+                totalChunks,
+                chunk: base64.slice(offset, offset + chunkSize),
+                fileName: file.name,
+                fileType: file.type,
+                from: localPeer.id,
+                to: activeChat.id,
+              },
+            });
+          }
           offset += chunkSize; chunkIndex++;
           setFileProgress(prev => ({ ...prev, [fileId]: Math.round((chunkIndex / totalChunks) * 100) }));
         }
-        dc.send(JSON.stringify({ type: 'file-end', fileId }));
+        if (!useBroadcastFallback && dc) {
+          dc.send(JSON.stringify({ type: 'file-end', fileId }));
+        }
         setMessages(prev => [...prev, { id: fileId, from: localPeer.id, to: activeChat.id, content: `Sent file: ${file.name}`, timestamp: Date.now(), status: 'sent', imageBase64: base64, fileName: file.name }]);
         setFileProgress(prev => { const n = { ...prev }; delete n[fileId]; return n; });
       };
-      sendNextChunk();
+      void sendNextChunk();
     };
     reader.readAsDataURL(file);
   };
@@ -572,17 +598,17 @@ export default function SecureCommApp({
         <CommLogin onLogin={handleLogin} />
       ) : (
         <div className="w-full h-full flex flex-col bg-[#050505] text-[#00ffff] font-mono overflow-hidden relative">
-          {/* Call notification toast */}
+      {/* Call notification toast */}
           {callNotification && (
-            <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[150] bg-[#0a0a0a] border border-[#00ffff] text-[#00ffff] px-4 py-2 shadow-[0_0_15px_rgba(0,255,255,0.3)] text-sm font-bold">
+            <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[150] max-w-[calc(100%-1.5rem)] bg-[#0a0a0a] border border-[#00ffff] text-[#00ffff] px-3 sm:px-4 py-2 shadow-[0_0_15px_rgba(0,255,255,0.3)] text-xs sm:text-sm font-bold text-center">
               {callNotification}
             </div>
           )}
 
           {/* Pending call toast (call waiting) */}
           {pendingCall && (
-            <div className="absolute top-16 right-4 z-[140] bg-[rgba(10,10,10,0.9)] border border-[#00ffff] p-4 shadow-[0_0_20px_rgba(0,255,255,0.2)] animate-pulse">
-              <h4 className="text-[#00ffff] font-bold mb-2 uppercase tracking-widest text-sm">
+            <div className="absolute top-14 right-3 left-3 sm:left-auto sm:right-4 z-[140] bg-[rgba(10,10,10,0.9)] border border-[#00ffff] p-3 sm:p-4 shadow-[0_0_20px_rgba(0,255,255,0.2)] animate-pulse">
+              <h4 className="text-[#00ffff] font-bold mb-2 uppercase tracking-widest text-xs sm:text-sm">
                 Incoming: {pendingCall.initiator?.alias}
               </h4>
               <div className="flex gap-2 mt-3">
@@ -617,7 +643,7 @@ export default function SecureCommApp({
           )}
 
           {/* Main layout */}
-          <div className="flex-1 flex overflow-hidden">
+          <div className="flex-1 flex flex-col md:flex-row overflow-hidden min-h-0">
             <CommSidebar
               localPeer={localPeer}
               peers={peers}
@@ -628,6 +654,7 @@ export default function SecureCommApp({
               onStartCall={startCall}
               onOpenSettings={() => setShowSettings(true)}
               backend={backend}
+              className={activeChat ? 'hidden md:flex' : 'flex'}
             />
             <CommChat
               localPeer={localPeer}
@@ -637,6 +664,8 @@ export default function SecureCommApp({
               onSendMessage={handleSendMessage}
               onSendFile={handleSendFile}
               onStartCall={startCall}
+              onBack={() => setActiveChat(null)}
+              className={activeChat ? 'flex' : 'hidden md:flex'}
             />
           </div>
 

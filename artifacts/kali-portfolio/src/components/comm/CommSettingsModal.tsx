@@ -56,7 +56,7 @@ export default function CommSettingsModal({
             initial={{ scale: 0.93, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             exit={{ scale: 0.93, opacity: 0 }}
-            className="w-full max-w-md bg-[#0a0a0a] border border-[#00ffff]/30 rounded-2xl p-6 text-white shadow-[0_0_40px_rgba(0,255,255,0.15)] relative font-sans"
+            className="w-full max-w-md max-h-[90%] overflow-y-auto bg-[#0a0a0a] border border-[#00ffff]/30 rounded-2xl p-4 sm:p-6 text-white shadow-[0_0_40px_rgba(0,255,255,0.15)] relative font-sans"
           >
             {/* Header */}
             <div className="flex items-center justify-between pb-3 border-b border-[#1a1a1a]">

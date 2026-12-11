@@ -14,11 +14,11 @@ export default function CommLogin({ onLogin }: LoginProps) {
   };
 
   return (
-    <div className="w-full h-full flex items-center justify-center bg-[#050505] p-4">
-      <div className="max-w-md w-full glass-panel-comm p-8 shadow-[0_0_20px_rgba(0,255,255,0.15)]">
-        <div className="flex items-center gap-3 mb-8 border-b border-[#1a1a1a] pb-4">
-          <Terminal className="text-[#00ffff] animate-pulse" size={32} />
-          <h1 className="text-2xl font-bold tracking-widest uppercase text-[#00ffff]">MONIX_COMM</h1>
+    <div className="w-full h-full flex items-center justify-center bg-[#050505] p-3 sm:p-4 overflow-y-auto">
+      <div className="max-w-md w-full glass-panel-comm p-5 sm:p-8 shadow-[0_0_20px_rgba(0,255,255,0.15)]">
+        <div className="flex items-center gap-3 mb-6 sm:mb-8 border-b border-[#1a1a1a] pb-4">
+          <Terminal className="text-[#00ffff] animate-pulse shrink-0" size={28} />
+          <h1 className="text-xl sm:text-2xl font-bold tracking-widest uppercase text-[#00ffff] truncate">MONIX_COMM</h1>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-6">

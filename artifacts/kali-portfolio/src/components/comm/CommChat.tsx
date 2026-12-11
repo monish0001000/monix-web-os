@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Send, Terminal, Phone, Video } from 'lucide-react';
+import { Send, Terminal, Phone, Video, ArrowLeft } from 'lucide-react';
 import { Message, Peer } from './CommTypes';
 
 interface ChatProps {
@@ -10,9 +10,11 @@ interface ChatProps {
   onSendMessage: (content: string, imageBase64?: string, fileName?: string) => void;
   onSendFile: (file: File) => void;
   onStartCall: (peerId: string, isVideo: boolean) => void;
+  onBack?: () => void;
+  className?: string;
 }
 
-export default function CommChat({ localPeer, activeChat, messages, fileProgress, onSendMessage, onSendFile, onStartCall }: ChatProps) {
+export default function CommChat({ localPeer, activeChat, messages, fileProgress, onSendMessage, onSendFile, onStartCall, onBack, className = '' }: ChatProps) {
   const [input, setInput] = useState('');
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -42,9 +44,9 @@ export default function CommChat({ localPeer, activeChat, messages, fileProgress
 
   if (!activeChat) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center bg-[#050505] opacity-50">
-        <Terminal size={48} className="mb-4 text-[#00ffff]" />
-        <p className="uppercase tracking-widest text-[#00ffff]">Select a node to establish connection</p>
+      <div className={`flex-1 flex flex-col items-center justify-center bg-[#050505] opacity-50 p-4 text-center ${className}`}>
+        <Terminal size={44} className="mb-4 text-[#00ffff]" />
+        <p className="uppercase tracking-widest text-xs sm:text-sm text-[#00ffff]">Select a node to establish connection</p>
       </div>
     );
   }
@@ -55,17 +57,27 @@ export default function CommChat({ localPeer, activeChat, messages, fileProgress
   );
 
   return (
-    <div className="flex-1 flex flex-col h-full bg-[#050505] relative overflow-hidden">
+    <div className={`flex-1 flex flex-col h-full bg-[#050505] relative overflow-hidden min-w-0 ${className}`}>
       {/* Header */}
-      <div className="p-4 border-b border-[#1a1a1a] bg-[#0a0a0a] flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-3">
-          <Terminal className="text-[#00ffff]" size={20} />
-          <div>
-            <h2 className="uppercase tracking-widest font-bold text-[#00ffff]">{activeChat.alias}</h2>
-            <div className="text-[10px] opacity-50">SECURE_LINK_ESTABLISHED</div>
+      <div className="p-3 sm:p-4 border-b border-[#1a1a1a] bg-[#0a0a0a] flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              className="md:hidden p-1.5 border border-[#1a1a1a] text-[#00ffff] hover:bg-[#00ffff] hover:text-[#050505] transition-colors shrink-0"
+              title="Back to Peers"
+            >
+              <ArrowLeft size={16} />
+            </button>
+          )}
+          <Terminal className="text-[#00ffff] shrink-0" size={18} />
+          <div className="min-w-0">
+            <h2 className="uppercase tracking-widest font-bold text-sm sm:text-base text-[#00ffff] truncate">{activeChat.alias}</h2>
+            <div className="text-[10px] opacity-50 truncate">SECURE_LINK_ESTABLISHED</div>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button onClick={() => onStartCall(activeChat.id, false)} className="p-2 border border-[#1a1a1a] text-[#00ffff] hover:bg-[#00ffff] hover:text-[#050505] transition-colors" title="Audio Call">
             <Phone size={16} />
           </button>
@@ -76,7 +88,7 @@ export default function CommChat({ localPeer, activeChat, messages, fileProgress
       </div>
 
       {/* Messages */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+      <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-4">
         {chatMessages.length === 0 ? (
           <div className="h-full flex items-center justify-center opacity-50 italic text-[#00ffff]">
             Awaiting transmissions...
@@ -90,7 +102,7 @@ export default function CommChat({ localPeer, activeChat, messages, fileProgress
                   <span>{isMe ? 'ME' : activeChat.alias}</span>
                   <span>{new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                 </div>
-                <div className={`max-w-[70%] p-3 border ${isMe ? 'bg-[rgba(0,255,255,0.1)] border-[#00ffff] text-[#00ffff]' : 'bg-[#0a0a0a] border-[#1a1a1a] text-gray-300'}`}>
+                <div className={`max-w-[85%] sm:max-w-[70%] p-2.5 sm:p-3 border ${isMe ? 'bg-[rgba(0,255,255,0.1)] border-[#00ffff] text-[#00ffff]' : 'bg-[#0a0a0a] border-[#1a1a1a] text-gray-300'}`}>
                   <p className="break-words whitespace-pre-wrap">{msg.content}</p>
                   {msg.imageBase64 && (
                     <div className="mt-3">
@@ -143,25 +155,25 @@ export default function CommChat({ localPeer, activeChat, messages, fileProgress
       </div>
 
       {/* Input */}
-      <div className="p-4 border-t border-[#1a1a1a] bg-[#0a0a0a] shrink-0">
-        <form onSubmit={handleSubmit} className="flex items-end gap-2">
-          <button type="button" onClick={() => fileInputRef.current?.click()} className="p-3 bg-[#0a0a0a] border border-[#1a1a1a] text-[#00ffff] font-bold hover:bg-[#00ffff] hover:text-[#050505] transition-colors" title="Attach File">
+      <div className="p-2.5 sm:p-4 border-t border-[#1a1a1a] bg-[#0a0a0a] shrink-0">
+        <form onSubmit={handleSubmit} className="flex items-center gap-1.5 sm:gap-2">
+          <button type="button" onClick={() => fileInputRef.current?.click()} className="p-2.5 sm:p-3 bg-[#0a0a0a] border border-[#1a1a1a] text-[#00ffff] font-bold hover:bg-[#00ffff] hover:text-[#050505] transition-colors shrink-0" title="Attach File">
             +
           </button>
           <input type="file" ref={fileInputRef} onChange={handleFileChange} className="hidden" />
-          <div className="flex-1 relative">
-            <span className="absolute left-3 top-3 opacity-50 text-[#00ffff]">{'>'}</span>
+          <div className="flex-1 min-w-0 relative">
+            <span className="absolute left-3 top-2.5 sm:top-3 opacity-50 text-[#00ffff]">{'>'}</span>
             <input
               type="text"
               value={input}
               onChange={e => setInput(e.target.value)}
               placeholder="Enter transmission..."
-              className="w-full bg-[#050505] border border-[#1a1a1a] p-3 pl-8 text-[#00ffff] focus:outline-none focus:border-[#00ffff] transition-colors"
+              className="w-full bg-[#050505] border border-[#1a1a1a] p-2.5 sm:p-3 pl-7 sm:pl-8 text-sm text-[#00ffff] focus:outline-none focus:border-[#00ffff] transition-colors"
               autoComplete="off"
             />
           </div>
-          <button type="submit" disabled={!input.trim()} className="p-3 bg-[rgba(0,255,255,0.2)] border border-[#00ffff] text-[#00ffff] font-bold hover:bg-[#00ffff] hover:text-[#050505] disabled:opacity-50 disabled:cursor-not-allowed transition-colors">
-            <Send size={20} />
+          <button type="submit" disabled={!input.trim()} className="p-2.5 sm:p-3 bg-[rgba(0,255,255,0.2)] border border-[#00ffff] text-[#00ffff] font-bold hover:bg-[#00ffff] hover:text-[#050505] disabled:opacity-50 disabled:cursor-not-allowed transition-colors shrink-0">
+            <Send size={18} />
           </button>
         </form>
       </div>

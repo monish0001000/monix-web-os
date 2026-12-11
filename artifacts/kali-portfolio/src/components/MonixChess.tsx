@@ -549,6 +549,7 @@ export interface MonixChessProps {
   playerDisplayName?: string;
   launchRequest?: { mode: "online" | "pve" | "pvp"; timeControl?: TimeControl; nonce: number } | null;
   challengeTargetRequest?: { friend: FriendPresence; nonce: number } | null;
+  acceptedMatchRequest?: { matchId: string; nonce: number } | null;
 }
 
 function getOrCreateGuestId(fallbackUid: string): string {
@@ -570,6 +571,7 @@ export default function MonixChess({
   playerDisplayName = "Monish",
   launchRequest = null,
   challengeTargetRequest = null,
+  acceptedMatchRequest = null,
 }: MonixChessProps = {}) {
   const { themeMode: theme, setThemeMode: setTheme } = useChessTheme();
   const { user, profile, authState, isConfigured: isFirebaseConfigured, initialize: initializeAuth } = useChessAuth();
@@ -587,7 +589,7 @@ export default function MonixChess({
         id: profile.uid,
         name: profile.displayName || profile.username,
         avatar: profile.customAvatarUrl || profile.photoURL || undefined,
-        rating: profile.ratings?.rapid ?? 1500,
+        rating: profile.ratings?.rapid ?? 0,
       };
     }
     if (user) {
@@ -595,13 +597,13 @@ export default function MonixChess({
         id: user.uid,
         name: user.displayName || playerDisplayName,
         avatar: user.photoURL || undefined,
-        rating: 1500,
+        rating: 0,
       };
     }
     return {
       id: guestUid,
       name: playerDisplayName,
-      rating: 1200,
+      rating: 0,
     };
   }, [authState, profile, user, guestUid, playerDisplayName]);
 
@@ -635,9 +637,10 @@ export default function MonixChess({
   const aiWorker = useRef<Worker | null>(null);
 
   // ── Online Social, Challenge & Multiplayer State ─────────────────────────
-  const challengeService = useMemo(() => getChessChallengeService(), []);
-  const multiplayerService = useMemo(() => getChessMultiplayerService(), []);
-  const matchmakingService = useMemo(() => getChessMatchmakingService(), []);
+  const challengeService = useMemo(() => getChessChallengeService(), [authState]);
+  const multiplayerService = useMemo(() => getChessMultiplayerService(), [authState]);
+  const matchmakingService = useMemo(() => getChessMatchmakingService(), [authState]);
+  const autoConfirmSentRef = useRef<Set<string>>(new Set());
 
   const [showFriendsPanel, setShowFriendsPanel] = useState(false);
   const [challengeTarget, setChallengeTarget] = useState<FriendPresence | null>(null);
@@ -992,13 +995,24 @@ export default function MonixChess({
       });
 
       if (match.status === "WAITING_FOR_PLAYERS" || match.status === "READY") {
-        setShowReadyOverlay(true);
+        // Auto-confirm readiness like Chess.com so accepted challenges start immediately
+        const myPlayerObj = isWhite ? match.whitePlayer : match.blackPlayer;
+        if (!myPlayerObj.confirmed && !autoConfirmSentRef.current.has(`${match.id}:${activeIdentity.id}`)) {
+          autoConfirmSentRef.current.add(`${match.id}:${activeIdentity.id}`);
+          void multiplayerService.confirmPlayerReady(match.id, activeIdentity.id).catch(() => {
+            autoConfirmSentRef.current.delete(`${match.id}:${activeIdentity.id}`);
+            setShowReadyOverlay(true);
+          });
+        } else {
+          setShowReadyOverlay(true);
+        }
       } else if (match.status === "IN_PROGRESS") {
+        setShowReadyOverlay(false);
         setGameState((gs) => ({
           ...gs,
           mode: "online",
           playerColor: myColor,
-          phase: showReadyOverlay ? gs.phase : "playing",
+          phase: "playing",
           winner: null,
           endReason: null,
         }));
@@ -1539,6 +1553,17 @@ export default function MonixChess({
     setChallengeError(null);
     setChallengeTarget(challengeTargetRequest.friend);
   }, [challengeTargetRequest?.nonce]);
+
+  useEffect(() => {
+    if (!acceptedMatchRequest?.matchId) return;
+    setOutgoingChallenge(null);
+    setIncomingChallenge(null);
+    setChallengeTarget(null);
+    setIsSearchingQueue(false);
+    setOnlineError(null);
+    multiplayerService.setActiveMatchId(acceptedMatchRequest.matchId);
+    setActiveMatchId(acceptedMatchRequest.matchId);
+  }, [acceptedMatchRequest?.nonce, acceptedMatchRequest?.matchId, multiplayerService]);
 
   // ── Board memoization ──────────────────────────────────────────────────────
   const boardData = useMemo(() => chess.board(), [boardKey]);

@@ -13,11 +13,12 @@ interface SidebarProps {
   onStartCall: (peerId: string, isVideo: boolean) => void;
   onOpenSettings?: () => void;
   backend?: CommBackendType;
+  className?: string;
 }
 
 export default function CommSidebar({
   localPeer, peers, activeChat, callHistory, unreadMessages = {},
-  onSelectChat, onStartCall, onOpenSettings, backend = 'mesh'
+  onSelectChat, onStartCall, onOpenSettings, backend = 'supabase', className = ''
 }: SidebarProps) {
   const [activeTab, setActiveTab] = useState<'peers' | 'history'>('peers');
   const [copiedLink, setCopiedLink] = useState(false);
@@ -29,7 +30,7 @@ export default function CommSidebar({
   };
 
   return (
-    <div className="w-72 bg-[#0a0a0a] border-r border-[#1a1a1a] flex flex-col h-full shrink-0 font-sans">
+    <div className={`w-full md:w-72 bg-[#0a0a0a] md:border-r border-[#1a1a1a] flex flex-col h-full shrink-0 font-sans min-w-0 ${className}`}>
       <div className="p-4 border-b border-[#1a1a1a]">
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-3">
@@ -125,7 +126,7 @@ export default function CommSidebar({
                         <div className="text-[9px] text-[#10b981] uppercase tracking-widest font-mono">Node Active</div>
                       </div>
                     </button>
-                    <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <div className="flex items-center gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity shrink-0">
                       <button onClick={() => onStartCall(peer.id, false)} className="p-1.5 text-[#00ffff] hover:bg-[#00ffff] hover:text-[#050505] transition-colors rounded" title="Audio Call">
                         <Phone size={13} />
                       </button>
