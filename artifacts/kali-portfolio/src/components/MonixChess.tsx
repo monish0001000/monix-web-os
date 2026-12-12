@@ -7,6 +7,7 @@ import {
   memo,
 } from "react";
 import React from "react";
+import { motion } from "framer-motion";
 import { Chess, Square, PieceSymbol, Color } from "chess.js";
 import {
   RotateCcw,
@@ -1639,6 +1640,80 @@ export default function MonixChess({
     setGameState((gs) => ({ ...gs, phase: "playing", winner: null, endReason: null }));
   }, [gameState.mode, chess, syncBoard]);
 
+  const handleNextMatch = useCallback(() => {
+    const tc = activeMatch?.timeControl || onlineTimeControl;
+    const wasOnline = gameState.mode === "online";
+    isMatchRecordedRef.current = false;
+    matchStartTimeRef.current = Date.now();
+    multiplayerService.setActiveMatchId(null);
+    setActiveMatchId(null);
+    setActiveMatch(null);
+    setShowReadyOverlay(false);
+    setPremove(null);
+    premoveRef.current = null;
+    chess.reset();
+    syncBoard(null);
+    setSelected(null);
+    setLegalMoves([]);
+    setHint(null);
+    setLastMove(null);
+    setReviewSnaps([]);
+    setReviewIdx(-1);
+
+    if (wasOnline) {
+      setOnlineTimeControl(tc);
+      setGameState({ phase: "setup", mode: "online", playerColor: "w", diffIdx: 0, winner: null, endReason: null });
+      setOnlineError(null);
+      setIsSearchingQueue(true);
+      void matchmakingService
+        .joinQueue(activeIdentity, tc)
+        .then((res) => {
+          if (res.matched && res.match) {
+            setIsSearchingQueue(false);
+            multiplayerService.setActiveMatchId(res.match.id);
+            setActiveMatchId(res.match.id);
+            setActiveMatch(res.match);
+            setShowReadyOverlay(true);
+          }
+        })
+        .catch((err: unknown) => {
+          setIsSearchingQueue(false);
+          setOnlineError(err instanceof Error ? err.message : "Matchmaking failed.");
+        });
+    } else {
+      setGameState({ phase: "setup", mode: gameState.mode, playerColor: gameState.playerColor, diffIdx: gameState.diffIdx, winner: null, endReason: null });
+    }
+  }, [activeMatch?.timeControl, onlineTimeControl, gameState.mode, gameState.playerColor, gameState.diffIdx, multiplayerService, chess, syncBoard, matchmakingService, activeIdentity]);
+
+  const handleOnlineRematch = useCallback(async () => {
+    if (!activeMatch) {
+      handleReset();
+      return;
+    }
+    const isWhite = activeMatch.whitePlayer.id === activeIdentity.id;
+    const opponent = isWhite ? activeMatch.blackPlayer : activeMatch.whitePlayer;
+    const tc = activeMatch.timeControl || onlineTimeControl;
+    try {
+      const chal = await challengeService.createChallenge({
+        challenger: activeIdentity,
+        recipient: {
+          id: opponent.id,
+          name: opponent.name,
+          avatar: opponent.avatar,
+          rating: opponent.rating,
+        },
+        timeControl: tc,
+      });
+      multiplayerService.setActiveMatchId(null);
+      setActiveMatchId(null);
+      setActiveMatch(null);
+      setOutgoingChallenge(chal);
+      setGameState({ phase: "setup", mode: "online", playerColor: "w", diffIdx: 0, winner: null, endReason: null });
+    } catch (err: unknown) {
+      setOnlineError(err instanceof Error ? err.message : "Could not send rematch challenge.");
+    }
+  }, [activeMatch, activeIdentity, onlineTimeControl, challengeService, multiplayerService, handleReset]);
+
   const handleQuit = useCallback(() => {
     isMatchRecordedRef.current = false; matchStartTimeRef.current = Date.now();
     multiplayerService.setActiveMatchId(null);
@@ -2616,55 +2691,157 @@ export default function MonixChess({
         </div>
       )}
 
-      {/* ── Game Over Overlay ── */}
-      {gameState.phase === "over" && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-          <div className="w-full max-w-sm rounded-sm p-6 sm:p-8 text-center"
-            style={{ background: th.surface, border: `1px solid ${th.surfaceBorder}`, boxShadow: `0 0 60px ${th.accentBg}` }}>
-            <Trophy className="w-10 h-10 mx-auto mb-4" style={{ color: th.accent }} />
-            <div className="text-2xl sm:text-3xl font-black tracking-[0.15em] mb-2" style={{ color: th.textPrimary }}>
-              {gameState.endReason === "checkmate" ? "CHECKMATE"
-                : gameState.endReason === "stalemate" ? "STALEMATE"
-                : gameState.endReason === "resign" ? "RESIGNED"
-                : gameState.endReason === "timeout" ? "TIMEOUT"
-                : "DRAW"}
-            </div>
-            {gameState.winner && (
-              <div className="text-sm font-mono tracking-widest mb-1" style={{ color: th.accentText }}>
-                {gameState.winner} WINS
+      {/* ── Animated Game Over Overlay ── */}
+      {gameState.phase === "over" && (() => {
+        const isOnlineOrAi = gameState.mode === "online" || gameState.mode === "pve";
+        const myWinColor = gameState.playerColor === "w" ? "WHITE" : "BLACK";
+        const didWin = gameState.winner === myWinColor;
+        const isDraw = !gameState.winner;
+
+        const headline = isDraw
+          ? "Draw"
+          : isOnlineOrAi
+            ? didWin
+              ? "You Win!"
+              : "You Lost"
+            : gameState.winner === "WHITE"
+              ? "White Wins"
+              : "Black Wins";
+
+        const reasonLabel =
+          gameState.endReason === "checkmate"
+            ? "By Checkmate"
+            : gameState.endReason === "stalemate"
+              ? "By Stalemate"
+              : gameState.endReason === "resign"
+                ? "By Resignation"
+                : gameState.endReason === "timeout"
+                  ? "On Time"
+                  : "Agreement / Insufficient Material";
+
+        const accentBadgeColor = isDraw
+          ? "#64748b"
+          : isOnlineOrAi
+            ? didWin
+              ? "#10b981"
+              : "#ef4444"
+            : th.accent;
+
+        return (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.22 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.86, y: 18 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              transition={{ type: "spring", stiffness: 320, damping: 24 }}
+              className="w-full max-w-sm rounded-2xl p-6 sm:p-7 text-center relative overflow-hidden"
+              style={{
+                background: th.surface,
+                border: `1px solid ${th.surfaceBorder}`,
+                boxShadow: `0 20px 60px rgba(0,0,0,0.45), 0 0 40px ${accentBadgeColor}33`,
+              }}
+            >
+              <motion.div
+                initial={{ scale: 0, rotate: -20 }}
+                animate={{ scale: 1, rotate: 0 }}
+                transition={{ type: "spring", stiffness: 360, damping: 18, delay: 0.08 }}
+                className="w-14 h-14 rounded-2xl mx-auto mb-4 flex items-center justify-center"
+                style={{ background: `${accentBadgeColor}20`, border: `1px solid ${accentBadgeColor}55` }}
+              >
+                <Trophy className="w-7 h-7" style={{ color: accentBadgeColor }} />
+              </motion.div>
+
+              <motion.h2
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.14, duration: 0.25 }}
+                className="text-2xl sm:text-3xl font-black tracking-tight mb-1"
+                style={{ color: th.textPrimary }}
+              >
+                {headline}
+              </motion.h2>
+
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ delay: 0.2 }}
+                className="text-xs font-semibold uppercase tracking-widest mb-1"
+                style={{ color: accentBadgeColor }}
+              >
+                {reasonLabel}
+              </motion.div>
+
+              <div className="text-[11px] font-mono mb-6" style={{ color: th.textMuted }}>
+                {moveHistory.length} moves played
               </div>
-            )}
-            {!gameState.winner && (
-              <div className="text-xs font-mono tracking-widest mb-1" style={{ color: th.textMuted }}>GAME DRAWN</div>
-            )}
-            <div className="text-[10px] font-mono mb-6" style={{ color: th.textMuted }}>{moveHistory.length} moves played</div>
-            <div className="flex flex-wrap gap-2">
-              {onOpenDashboard && (
-                <button onClick={onOpenDashboard} className="w-full py-2.5 text-xs font-mono tracking-widest border transition-all hover:opacity-80 flex items-center justify-center gap-1.5"
-                  style={{ border: `1px solid ${th.accentBorder}`, color: th.accentText, background: th.accentBg }}>
-                  <Trophy className="w-3.5 h-3.5" /> DASHBOARD & ARCHIVE
-                </button>
-              )}
-              {gameState.mode !== "online" && (
-                <button onClick={handleReset} className="flex-1 py-3 text-xs font-mono tracking-widest border transition-all hover:opacity-80"
-                  style={{ border: `1px solid ${th.accentBorder}`, color: th.accentText, background: th.accentBg }}>
-                  REMATCH
-                </button>
-              )}
-              {reviewSnaps.length > 0 && (
-                <button onClick={enterReview} className="flex-1 py-3 text-xs font-mono tracking-widest border transition-all hover:opacity-80"
-                  style={{ border: `1px solid ${th.accentBorder}`, color: th.accentText }}>
-                  ANALYZE
-                </button>
-              )}
-              <button onClick={handleQuit} className="flex-1 py-3 text-xs font-mono tracking-widest border transition-all hover:opacity-80"
-                style={{ border: `1px solid ${th.ctrlBorder}`, color: th.ctrlText }}>
-                MENU
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+
+              <div className="space-y-2.5">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    onClick={() => {
+                      if (gameState.mode === "online") {
+                        void handleOnlineRematch();
+                      } else {
+                        handleReset();
+                      }
+                    }}
+                    className="py-2.5 px-3 rounded-xl text-xs font-bold text-white transition-all hover:opacity-90 active:scale-[0.98] flex items-center justify-center gap-1.5 shadow-sm"
+                    style={{ background: th.accent }}
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Rematch</span>
+                  </button>
+                  <button
+                    onClick={handleNextMatch}
+                    className="py-2.5 px-3 rounded-xl text-xs font-bold border transition-all hover:opacity-85 active:scale-[0.98] flex items-center justify-center gap-1.5"
+                    style={{
+                      borderColor: th.accentBorder,
+                      color: th.accentText,
+                      background: th.accentBg,
+                    }}
+                  >
+                    <Swords className="w-3.5 h-3.5" />
+                    <span>Next Match</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  {reviewSnaps.length > 0 && (
+                    <button
+                      onClick={enterReview}
+                      className="py-2 px-3 rounded-xl text-xs font-semibold border transition-all hover:opacity-80"
+                      style={{ borderColor: th.ctrlBorder, color: th.ctrlText }}
+                    >
+                      Analyze
+                    </button>
+                  )}
+                  {onOpenDashboard ? (
+                    <button
+                      onClick={onOpenDashboard}
+                      className={`py-2 px-3 rounded-xl text-xs font-semibold border transition-all hover:opacity-80 ${reviewSnaps.length === 0 ? "col-span-2" : ""}`}
+                      style={{ borderColor: th.ctrlBorder, color: th.ctrlText }}
+                    >
+                      Home Hub
+                    </button>
+                  ) : (
+                    <button
+                      onClick={handleQuit}
+                      className={`py-2 px-3 rounded-xl text-xs font-semibold border transition-all hover:opacity-80 ${reviewSnaps.length === 0 ? "col-span-2" : ""}`}
+                      style={{ borderColor: th.ctrlBorder, color: th.ctrlText }}
+                    >
+                      Menu
+                    </button>
+                  )}
+                </div>
+              </div>
+            </motion.div>
+          </motion.div>
+        );
+      })()}
       {renderSocialOverlays()}
       </div>
   );
