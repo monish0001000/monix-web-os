@@ -1,20 +1,30 @@
 import React from "react";
 import { Wifi, WifiOff, AlertTriangle } from "lucide-react";
 
-export type ConnectionState = "Online" | "Reconnecting" | "Disconnected";
+export type ConnectionState =
+  | "Online"
+  | "Connecting"
+  | "Reconnecting"
+  | "Unstable Connection"
+  | "Disconnected"
+  | "Opponent Reconnecting";
+
 export type ConnectionQuality = "Excellent" | "Good" | "Fair" | "Poor";
 
 export interface PlayerTelemetry {
   name: string;
   connection: ConnectionState;
   latencyMs: number | null;
-  downlinkMbps: number | null;
+  lastHeartbeatAt?: number | null;
   graceRemainingSec?: number | null;
 }
 
 export function deriveConnectionQuality(latencyMs: number | null, state: ConnectionState): ConnectionQuality {
   if (state === "Disconnected") return "Poor";
-  if (state === "Reconnecting") return "Fair";
+  if (state === "Reconnecting" || state === "Opponent Reconnecting" || state === "Unstable Connection") {
+    return "Fair";
+  }
+  if (state === "Connecting") return "Good";
   if (latencyMs === null) return "Good";
   if (latencyMs < 80) return "Excellent";
   if (latencyMs < 180) return "Good";
@@ -22,13 +32,13 @@ export function deriveConnectionQuality(latencyMs: number | null, state: Connect
   return "Poor";
 }
 
-export function getBrowserDownlinkMbps(): number | null {
-  if (typeof navigator === "undefined") return null;
-  const nav = navigator as Navigator & {
-    connection?: { downlink?: number; effectiveType?: string };
-  };
-  const dl = nav.connection?.downlink;
-  return typeof dl === "number" && Number.isFinite(dl) && dl > 0 ? Math.round(dl * 10) / 10 : null;
+export function formatHeartbeatAge(lastHeartbeatAt?: number | null, nowMs = Date.now()): string {
+  if (!lastHeartbeatAt || !Number.isFinite(lastHeartbeatAt)) return "Waiting";
+  const sec = Math.max(0, Math.floor((nowMs - lastHeartbeatAt) / 1000));
+  if (sec < 3) return "Just now";
+  if (sec < 60) return `${sec}s ago`;
+  const min = Math.floor(sec / 60);
+  return `${min}m ago`;
 }
 
 interface ConnectionStatusBarProps {
@@ -50,13 +60,22 @@ export default function ConnectionStatusBar({
 }: ConnectionStatusBarProps) {
   const myQuality = deriveConnectionQuality(me.latencyMs, me.connection);
   const oppQuality = deriveConnectionQuality(opponent.latencyMs, opponent.connection);
-  const poorWarning = myQuality === "Poor" || oppQuality === "Poor";
+  const poorWarning =
+    myQuality === "Poor" ||
+    oppQuality === "Poor" ||
+    me.connection === "Unstable Connection" ||
+    opponent.connection === "Unstable Connection" ||
+    opponent.connection === "Disconnected" ||
+    opponent.connection === "Opponent Reconnecting";
 
   const renderBadge = (p: PlayerTelemetry, quality: ConnectionQuality, label: string) => {
     const color =
       p.connection === "Disconnected"
         ? "#ef4444"
-        : p.connection === "Reconnecting" || quality === "Poor"
+        : p.connection === "Reconnecting" ||
+          p.connection === "Opponent Reconnecting" ||
+          p.connection === "Unstable Connection" ||
+          quality === "Poor"
         ? "#f59e0b"
         : quality === "Excellent"
         ? "#10b981"
@@ -82,13 +101,11 @@ export default function ConnectionStatusBar({
                   : ""}
               </span>
               <span>•</span>
-              <span>Latency: {p.latencyMs !== null ? `${p.latencyMs} ms` : "—"}</span>
-              {p.downlinkMbps !== null && (
-                <>
-                  <span>•</span>
-                  <span>Est. Speed: {p.downlinkMbps} Mbps</span>
-                </>
-              )}
+              <span className="tabular-nums">
+                Ping: {p.latencyMs !== null ? `${p.latencyMs} ms` : "—"}
+              </span>
+              <span>•</span>
+              <span>Heartbeat: {formatHeartbeatAge(p.lastHeartbeatAt)}</span>
             </div>
           </div>
         </div>
@@ -114,7 +131,11 @@ export default function ConnectionStatusBar({
       {poorWarning && (
         <div className="px-3 py-1 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-300 text-[11px] flex items-center gap-1.5">
           <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-          <span>Connection quality is currently degraded. Moves remain protected by server sequence validation.</span>
+          <span>
+            {opponent.connection === "Disconnected" || opponent.connection === "Opponent Reconnecting"
+              ? `Opponent connection interrupted${opponent.graceRemainingSec ? ` — ${opponent.graceRemainingSec}s grace window` : ""}. Clocks remain authoritative.`
+              : "Connection quality is currently degraded. Moves remain protected by server sequence validation."}
+          </span>
         </div>
       )}
     </div>

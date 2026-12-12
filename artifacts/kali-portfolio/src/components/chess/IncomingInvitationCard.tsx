@@ -36,7 +36,7 @@ export default function IncomingInvitationCard({
 
   return (
     <div
-      className="fixed top-6 right-6 z-50 w-80 md:w-96 rounded-2xl p-4 shadow-2xl border-2 animate-in slide-in-from-top-4 duration-300"
+      className="fixed top-6 right-6 z-[60] w-80 md:w-96 rounded-2xl p-4 shadow-2xl border-2 animate-in slide-in-from-top-4 duration-300"
       style={{
         background: palette.surface,
         borderColor: palette.accent,
@@ -55,7 +55,7 @@ export default function IncomingInvitationCard({
             <Swords className="w-4 h-4" />
           </div>
           <span className="text-xs font-bold tracking-wider uppercase" style={{ color: palette.accentText }}>
-            Match Challenge
+            {challenge.isRematch ? "Rematch Challenge" : "Match Challenge"}
           </span>
         </div>
         <div
@@ -92,7 +92,7 @@ export default function IncomingInvitationCard({
             {challenge.challengerName}
           </div>
           <div className="text-xs mt-0.5" style={{ color: palette.textMuted }}>
-            Challenged you to a live game
+            {challenge.isRematch ? "Requested a rematch against you" : "Challenged you to a live game"}
           </div>
           <div
             className="inline-flex items-center gap-1.5 mt-1.5 px-2 py-0.5 rounded-md border text-[11px] font-semibold"

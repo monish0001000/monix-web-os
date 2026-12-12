@@ -27,8 +27,7 @@ service cloud.firestore {
     // state transitions. Prevents forged moves, wrong-turn moves, and history rewrites.
     match /matches/{matchId} {
       allow read: if isSignedIn() && (
-        resource.data.status == 'COMPLETED' ||
-        resource.data.status == 'completed' ||
+        resource.data.status in ['COMPLETED', 'completed', 'ABORTED'] ||
         isMatchParticipant(resource.data)
       );
 
@@ -42,6 +41,7 @@ service cloud.firestore {
         isValidTimeControl(request.resource.data.timeControl);
 
       allow update: if isMatchParticipant(resource.data) &&
+        !(resource.data.status in ['COMPLETED', 'completed', 'ABORTED']) &&
         request.resource.data.id == resource.data.id &&
         request.resource.data.get('challengeId', null) == resource.data.get('challengeId', null) &&
         request.resource.data.whitePlayer.id == resource.data.whitePlayer.id &&
@@ -58,13 +58,15 @@ service cloud.firestore {
           // 2. Active move submission: strictly +1 move, only by the player whose turn it is
           (resource.data.status == 'IN_PROGRESS' &&
            request.resource.data.moves.size() == resource.data.moves.size() + 1 &&
+           request.resource.data.status in ['IN_PROGRESS', 'COMPLETED'] &&
            ((resource.data.currentTurn == 'w' && request.auth.uid == resource.data.whitePlayer.id) ||
             (resource.data.currentTurn == 'b' && request.auth.uid == resource.data.blackPlayer.id))) ||
 
-          // 3. Draw offer / response / resignation / forfeit / timeout / heartbeat (cannot alter move history)
+          // 3. Draw offer / response / resignation / forfeit / timeout / abandonment / abort / heartbeat
           (resource.data.status in ['WAITING_FOR_PLAYERS', 'READY', 'IN_PROGRESS'] &&
            request.resource.data.moves.size() == resource.data.moves.size() &&
-           request.resource.data.fen == resource.data.fen)
+           request.resource.data.fen == resource.data.fen &&
+           request.resource.data.status in ['WAITING_FOR_PLAYERS', 'READY', 'IN_PROGRESS', 'COMPLETED', 'ABORTED'])
         );
 
       allow delete: if false;
@@ -74,6 +76,7 @@ service cloud.firestore {
           isMatchParticipant(get(/databases/$(database)/documents/matches/$(matchId)).data);
         allow create: if isSignedIn() &&
           isMatchParticipant(get(/databases/$(database)/documents/matches/$(matchId)).data) &&
+          get(/databases/$(database)/documents/matches/$(matchId)).data.status in ['WAITING_FOR_PLAYERS', 'READY', 'IN_PROGRESS'] &&
           request.resource.data.senderId == request.auth.uid &&
           request.resource.data.text is string &&
           request.resource.data.text.size() > 0 &&
@@ -83,7 +86,7 @@ service cloud.firestore {
 
       match /{allChildren=**} {
         allow read: if isSignedIn() && (
-          get(/databases/$(database)/documents/matches/$(matchId)).data.status == 'COMPLETED' ||
+          get(/databases/$(database)/documents/matches/$(matchId)).data.status in ['COMPLETED', 'ABORTED'] ||
           isMatchParticipant(get(/databases/$(database)/documents/matches/$(matchId)).data)
         );
         allow write: if false;
@@ -159,6 +162,27 @@ service cloud.firestore {
     match /chess_private/{uid} {
       allow read, create, update: if isOwner(uid);
       allow delete: if false;
+    }
+
+    // ── Cross-Client Live Presence (Firestore Fallback when RTDB absent) ────
+    match /user_presence/{uid} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isOwner(uid);
+    }
+
+    // ── Unified Persistent Match & Social Notifications ─────────────────────
+    match /match_notifications/{notifId} {
+      allow read: if isSignedIn() && resource.data.recipientId == request.auth.uid;
+      allow create: if isSignedIn() &&
+        request.resource.data.senderId == request.auth.uid &&
+        request.resource.data.recipientId is string &&
+        request.resource.data.text is string &&
+        request.resource.data.text.size() > 0 &&
+        request.resource.data.text.size() <= 300;
+      allow update: if isSignedIn() &&
+        resource.data.recipientId == request.auth.uid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read', 'readAt']);
+      allow delete: if isSignedIn() && resource.data.recipientId == request.auth.uid;
     }
 
     // ── Unique Username Reservations ────────────────────────────────────────

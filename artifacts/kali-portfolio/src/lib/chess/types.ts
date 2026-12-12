@@ -109,6 +109,8 @@ export interface ChessChallenge {
   matchId?: string;
   declineReason?: string;
   cancelReason?: string;
+  isRematch?: boolean;
+  previousMatchId?: string;
 }
 
 export interface ChessMatch {
@@ -148,6 +150,9 @@ export interface ChessMatch {
   blackDownlinkMbps?: number | null;
   resignedBy?: string;
   forfeitedBy?: string;
+  abortedBy?: string;
+  processedMoveIds?: string[];
+  matchVersion?: number;
 }
 
 export interface ChessMoveRecord {
@@ -325,10 +330,17 @@ export type ChallengeLifecycleErrorCode =
   | "UNAUTHORIZED_ACTION"
   | "CONCURRENT_ACCEPT_CONFLICT"
   | "MATCH_NOT_FOUND"
-  | "MATCH_ALREADY_STARTED";
+  | "MATCH_ALREADY_STARTED"
+  | "RATE_LIMITED"
+  | "DUPLICATE_CHALLENGE"
+  | "ALREADY_IN_MATCH";
 
 export class ChallengeLifecycleError extends Error {
-  constructor(public readonly code: ChallengeLifecycleErrorCode, message: string) {
+  constructor(
+    public readonly code: ChallengeLifecycleErrorCode,
+    message: string,
+    public readonly retryAfterSeconds?: number
+  ) {
     super(message);
     this.name = "ChallengeLifecycleError";
   }

@@ -79,6 +79,26 @@ export class ChessMatchmakingService {
       );
     }
 
+    // Recover existing active match before pairing a duplicate match
+    const existingActive = await getChessStorageAdapter().findActiveMatchForUser?.(player.id);
+    if (existingActive) {
+      return {
+        matched: true,
+        match: existingActive,
+        ticket: {
+          uid: player.id,
+          name: player.name,
+          avatar: player.avatar,
+          rating: player.rating || 1200,
+          timeControl: existingActive.timeControl,
+          status: "MATCHED",
+          matchId: existingActive.id,
+          createdAt: existingActive.createdAt,
+          expiresAt: Date.now() + ttlMs,
+        },
+      };
+    }
+
     const db = this.getDb();
     const now = Date.now();
     const durationSeconds = TIME_CONTROL_SECONDS[timeControl];

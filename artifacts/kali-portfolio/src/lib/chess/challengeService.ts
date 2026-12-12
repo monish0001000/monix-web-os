@@ -24,6 +24,8 @@ export interface CreateChallengeParams {
   recipient: ChessUserIdentity;
   timeControl: TimeControl;
   expirySeconds?: number;
+  isRematch?: boolean;
+  previousMatchId?: string;
 }
 
 export interface AcceptChallengeResult {
@@ -73,6 +75,40 @@ export class ChessChallengeService {
       );
     }
 
+    // 3. Enforce single active match invariant before sending a challenge
+    if (this.storage.findActiveMatchForUser) {
+      const existingMatch = await this.storage.findActiveMatchForUser(challenger.id);
+      if (existingMatch) {
+        throw new ChallengeLifecycleError(
+          "ALREADY_IN_MATCH",
+          "Finish your active match before sending a new challenge."
+        );
+      }
+    }
+
+    // 4. Only one active pending challenge between the same pair of players
+    if (this.storage.findPendingChallengeBetween) {
+      const existingPending = await this.storage.findPendingChallengeBetween(challenger.id, recipient.id);
+      if (existingPending) {
+        throw new ChallengeLifecycleError(
+          "DUPLICATE_CHALLENGE",
+          "A pending challenge already exists between you and this player."
+        );
+      }
+    }
+
+    // 5. Enforce rolling window rate limit (5 requests / 60s)
+    if (this.storage.checkAndRecordChallengeRateLimit) {
+      const rl = await this.storage.checkAndRecordChallengeRateLimit(challenger.id, 5, 60_000);
+      if (!rl.allowed) {
+        throw new ChallengeLifecycleError(
+          "RATE_LIMITED",
+          `Too many requests sent. Please wait before trying again. (Retry in ${rl.retryAfterSeconds}s)`,
+          rl.retryAfterSeconds
+        );
+      }
+    }
+
     const durationSeconds = TIME_CONTROL_SECONDS[timeControl];
     const now = Date.now();
     const challengeId = `chal_${now}_${Math.random().toString(36).substring(2, 9)}`;
@@ -91,6 +127,8 @@ export class ChessChallengeService {
         status: "PENDING",
         createdAt: now,
         expiresAt: now + expirySeconds * 1000,
+        ...(params.isRematch ? { isRematch: true } : {}),
+        ...(params.previousMatchId ? { previousMatchId: params.previousMatchId } : {}),
       };
 
       await tx.setChallenge(challenge);
@@ -127,6 +165,16 @@ export class ChessChallengeService {
     recipientUser: ChessUserIdentity,
     forceColorForTesting?: "w" | "b" // Allows tests to test deterministic colors if needed
   ): Promise<AcceptChallengeResult> {
+    if (this.storage.findActiveMatchForUser) {
+      const existingRecMatch = await this.storage.findActiveMatchForUser(recipientUser.id);
+      if (existingRecMatch && existingRecMatch.challengeId !== challengeId) {
+        throw new ChallengeLifecycleError(
+          "ALREADY_IN_MATCH",
+          "Finish your current active match before accepting another challenge."
+        );
+      }
+    }
+
     let isExpired = false;
     const result = await this.storage.runTransaction(async (tx) => {
       const challenge = await tx.getChallenge(challengeId);

@@ -14,6 +14,7 @@ import {
 } from "./types";
 import { getChessStorageAdapter, ChessStorageAdapter } from "./storageAdapter";
 import { ChessMatchService } from "./matchService";
+import { getServerNowMs } from "./firebase";
 
 export interface SubmitMoveParams {
   matchId: string;
@@ -22,6 +23,32 @@ export interface SubmitMoveParams {
   promotion?: string;
   expectedPly: number;
   playerId: string;
+  idempotencyId?: string;
+}
+
+/**
+ * Authoritative version/status monotonic guard rejecting stale Firestore
+ * snapshots that try to roll back moves or revive a terminal match.
+ */
+export function shouldAcceptMatchSnapshot(
+  current: ChessMatch | null,
+  incoming: ChessMatch
+): boolean {
+  if (!current || current.id !== incoming.id) return true;
+  const curTerminal = current.status === "COMPLETED" || current.status === "ABORTED";
+  const incTerminal = incoming.status === "COMPLETED" || incoming.status === "ABORTED";
+  if (curTerminal && !incTerminal) return false;
+  const curMoves = current.moves?.length || 0;
+  const incMoves = incoming.moves?.length || 0;
+  if (incMoves < curMoves) return false;
+  if (
+    typeof incoming.matchVersion === "number" &&
+    typeof current.matchVersion === "number" &&
+    incoming.matchVersion < current.matchVersion
+  ) {
+    return false;
+  }
+  return true;
 }
 
 export interface SubmitMoveResult {
@@ -188,12 +215,22 @@ export class ChessMultiplayerService {
    * 6. Match archiving: automatically writes to persistent match archive & rating system on completion.
    */
   async submitMove(params: SubmitMoveParams): Promise<SubmitMoveResult> {
-    const { matchId, from, to, promotion, expectedPly, playerId } = params;
+    const { matchId, from, to, promotion, expectedPly, playerId, idempotencyId } = params;
 
     const txResult = await this.storage.runTransaction(async (tx) => {
       const match = await tx.getMatch(matchId);
       if (!match) {
         throw new MultiplayerError("MATCH_NOT_FOUND", `Match "${matchId}" not found.`);
+      }
+
+      if (idempotencyId && match.processedMoveIds?.includes(idempotencyId)) {
+        return {
+          success: true,
+          match,
+          newPly: match.moves.length,
+          isGameOver: match.status === "COMPLETED" || match.status === "ABORTED",
+          san: match.moves[match.moves.length - 1] || "",
+        };
       }
 
       if (match.status !== "IN_PROGRESS") {
@@ -262,7 +299,7 @@ export class ChessMultiplayerService {
         );
       }
 
-      const now = Date.now();
+      const now = getServerNowMs();
       const lastTurnTime = match.lastMoveAt ?? match.lastTurnTimestamp ?? match.startedAt ?? now;
       const elapsedMs = Math.max(0, now - lastTurnTime);
 
@@ -336,6 +373,10 @@ export class ChessMultiplayerService {
         winner,
         endReason,
         drawOffer: null, // clear any outstanding draw offer after a move
+        processedMoveIds: idempotencyId
+          ? [...(match.processedMoveIds || []).slice(-199), idempotencyId]
+          : match.processedMoveIds,
+        matchVersion: (match.matchVersion || match.moves.length) + 1,
         completedAt: status === "COMPLETED" ? now : undefined,
       };
 
@@ -405,7 +446,7 @@ export class ChessMultiplayerService {
       }
 
       const winner: PlayerColor = isWhite ? "b" : "w";
-      const now = Date.now();
+      const now = getServerNowMs();
 
       const updatedMatch: ChessMatch = {
         ...match,
@@ -414,6 +455,7 @@ export class ChessMultiplayerService {
         endReason: "resignation",
         resignedBy: playerId,
         drawOffer: null,
+        matchVersion: (match.matchVersion || match.moves.length) + 1,
         completedAt: now,
       };
 
@@ -450,7 +492,7 @@ export class ChessMultiplayerService {
       }
 
       const winner: PlayerColor = isWhite ? "b" : "w";
-      const now = Date.now();
+      const now = getServerNowMs();
 
       const updatedMatch: ChessMatch = {
         ...match,
@@ -459,6 +501,7 @@ export class ChessMultiplayerService {
         endReason: reason,
         forfeitedBy: playerId,
         drawOffer: null,
+        matchVersion: (match.matchVersion || match.moves.length) + 1,
         completedAt: now,
       };
 
@@ -495,7 +538,7 @@ export class ChessMultiplayerService {
       const oppConnected = isWhite ? match.blackConnected : match.whiteConnected;
       const oppLastHb = isWhite ? match.blackLastHeartbeat : match.whiteLastHeartbeat;
       const oppDisconnectedAt = isWhite ? match.blackDisconnectedAt : match.whiteDisconnectedAt;
-      const now = Date.now();
+      const now = getServerNowMs();
       const refTime = oppDisconnectedAt ?? oppLastHb;
 
       if (oppConnected !== false && (!refTime || now - refTime < gracePeriodMs)) {
@@ -519,6 +562,7 @@ export class ChessMultiplayerService {
         endReason: "abandonment",
         forfeitedBy: isWhite ? match.blackPlayer.id : match.whitePlayer.id,
         drawOffer: null,
+        matchVersion: (match.matchVersion || match.moves.length) + 1,
         completedAt: now,
       };
 
@@ -528,6 +572,66 @@ export class ChessMultiplayerService {
 
     void this.archiveCompletedMatch(completed);
     return completed;
+  }
+
+  /**
+   * Simultaneous disconnection policy: if BOTH players disconnected and exceeded the
+   * recovery period, atomically abort the match without awarding unfair wins or EPA/Elo.
+   */
+  async abortMutualDisconnectMatch(
+    matchId: string,
+    initiatorId: string,
+    gracePeriodMs = 60_000
+  ): Promise<ChessMatch> {
+    return await this.storage.runTransaction(async (tx) => {
+      const match = await tx.getMatch(matchId);
+      if (!match || match.status === "COMPLETED" || match.status === "ABORTED") {
+        if (match) return match;
+        throw new MultiplayerError("MATCH_NOT_FOUND", `Match "${matchId}" not found.`);
+      }
+
+      const isParticipant =
+        match.whitePlayer.id === initiatorId || match.blackPlayer.id === initiatorId;
+      if (!isParticipant) {
+        throw new MultiplayerError("NOT_A_PARTICIPANT", "Not a participant in this match.");
+      }
+
+      const now = getServerNowMs();
+      const wDisc =
+        match.whiteConnected === false ||
+        (typeof match.whiteLastHeartbeat === "number" && now - match.whiteLastHeartbeat > 30_000);
+      const bDisc =
+        match.blackConnected === false ||
+        (typeof match.blackLastHeartbeat === "number" && now - match.blackLastHeartbeat > 30_000);
+
+      const wRef = match.whiteDisconnectedAt ?? match.whiteLastHeartbeat;
+      const bRef = match.blackDisconnectedAt ?? match.blackLastHeartbeat;
+      const bothExpired =
+        wDisc &&
+        bDisc &&
+        Boolean(wRef && now - wRef >= gracePeriodMs) &&
+        Boolean(bRef && now - bRef >= gracePeriodMs);
+
+      if (!bothExpired) {
+        throw new MultiplayerError(
+          "GRACE_PERIOD_ACTIVE",
+          "Simultaneous disconnection recovery grace period has not expired."
+        );
+      }
+
+      const abortedMatch: ChessMatch = {
+        ...match,
+        status: "ABORTED",
+        winner: null,
+        endReason: "aborted",
+        abortedBy: initiatorId,
+        drawOffer: null,
+        matchVersion: (match.matchVersion || match.moves.length) + 1,
+        completedAt: now,
+      };
+      await tx.setMatch(abortedMatch);
+      return abortedMatch;
+    });
   }
 
   /**
@@ -582,7 +686,7 @@ export class ChessMultiplayerService {
         throw new MultiplayerError("DRAW_OFFER_INVALID", "No pending draw offer to respond to.");
       }
 
-      const now = Date.now();
+      const now = getServerNowMs();
 
       if (accept) {
         const updatedMatch: ChessMatch = {
@@ -591,6 +695,7 @@ export class ChessMultiplayerService {
           winner: "draw",
           endReason: "draw",
           drawOffer: null,
+          matchVersion: (match.matchVersion || match.moves.length) + 1,
           completedAt: now,
         };
         await tx.setMatch(updatedMatch);
@@ -629,7 +734,7 @@ export class ChessMultiplayerService {
 
       const claimantColor: PlayerColor = isWhite ? "w" : "b";
       const opponentColor: PlayerColor = isWhite ? "b" : "w";
-      const now = Date.now();
+      const now = getServerNowMs();
 
       const lastTurnTime = match.lastMoveAt ?? match.lastTurnTimestamp ?? match.startedAt ?? now;
       const elapsed = Math.max(0, now - lastTurnTime);
@@ -655,6 +760,7 @@ export class ChessMultiplayerService {
         endReason: "timeout",
         whiteTimeRemainingMs,
         blackTimeRemainingMs,
+        matchVersion: (match.matchVersion || match.moves.length) + 1,
         completedAt: now,
       };
 
@@ -674,10 +780,10 @@ export class ChessMultiplayerService {
     matchId: string,
     playerId: string,
     role?: PlayerColor,
-    telemetry?: { latencyMs?: number | null; downlinkMbps?: number | null }
+    telemetry?: { latencyMs?: number | null }
   ): Promise<void> {
     try {
-      const now = Date.now();
+      const now = getServerNowMs();
       if (this.storage.updateMatchFields && role) {
         const patch: Partial<ChessMatch> =
           role === "w"
@@ -686,14 +792,12 @@ export class ChessMultiplayerService {
                 whiteLastHeartbeat: now,
                 whiteDisconnectedAt: null,
                 ...(telemetry?.latencyMs !== undefined ? { whiteLatencyMs: telemetry.latencyMs } : {}),
-                ...(telemetry?.downlinkMbps !== undefined ? { whiteDownlinkMbps: telemetry.downlinkMbps } : {}),
               }
             : {
                 blackConnected: true,
                 blackLastHeartbeat: now,
                 blackDisconnectedAt: null,
                 ...(telemetry?.latencyMs !== undefined ? { blackLatencyMs: telemetry.latencyMs } : {}),
-                ...(telemetry?.downlinkMbps !== undefined ? { blackDownlinkMbps: telemetry.downlinkMbps } : {}),
               };
         await this.storage.updateMatchFields(matchId, patch);
         return;
@@ -712,7 +816,6 @@ export class ChessMultiplayerService {
             whiteLastHeartbeat: now,
             whiteDisconnectedAt: null,
             ...(telemetry?.latencyMs !== undefined ? { whiteLatencyMs: telemetry.latencyMs } : {}),
-            ...(telemetry?.downlinkMbps !== undefined ? { whiteDownlinkMbps: telemetry.downlinkMbps } : {}),
           });
         } else if (isBlack) {
           await tx.updateMatch(matchId, {
@@ -720,7 +823,6 @@ export class ChessMultiplayerService {
             blackLastHeartbeat: now,
             blackDisconnectedAt: null,
             ...(telemetry?.latencyMs !== undefined ? { blackLatencyMs: telemetry.latencyMs } : {}),
-            ...(telemetry?.downlinkMbps !== undefined ? { blackDownlinkMbps: telemetry.downlinkMbps } : {}),
           });
         }
       });
@@ -734,7 +836,7 @@ export class ChessMultiplayerService {
    */
   async markDisconnected(matchId: string, playerId: string, role?: PlayerColor): Promise<void> {
     try {
-      const now = Date.now();
+      const now = getServerNowMs();
       if (this.storage.updateMatchFields && role) {
         await this.storage.updateMatchFields(
           matchId,
@@ -781,7 +883,7 @@ export class ChessMultiplayerService {
           return match;
         }
       }
-      if (match && match.status === "COMPLETED") {
+      if (match && (match.status === "COMPLETED" || match.status === "ABORTED")) {
         if (typeof localStorage !== "undefined") {
           localStorage.removeItem("monix_chess_active_match_id");
         }
@@ -829,6 +931,9 @@ export class ChessMultiplayerService {
    * Archives a completed match into permanent stats and Elo rating ledger.
    */
   private async archiveCompletedMatch(match: ChessMatch): Promise<void> {
+    if (match.status === "ABORTED" || match.endReason === "aborted") {
+      return;
+    }
     try {
       const gameResult =
         match.winner === "w" ? "1-0" : match.winner === "b" ? "0-1" : "1/2-1/2";

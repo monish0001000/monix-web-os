@@ -56,18 +56,20 @@ describe("Workstream C: Chess Challenge & Invitation Lifecycle", () => {
     };
 
     for (const tc of ["30s", "1m", "3m", "5m", "10m", "15m", "30m"] as TimeControl[]) {
+      const sender = { ...playerA, id: `${playerA.id}_${tc}` };
       const challenge = await service.createChallenge({
-        challenger: playerA,
+        challenger: sender,
         recipient: playerB,
         timeControl: tc,
       });
 
-      assert.equal(challenge.challengerId, playerA.id);
+      assert.equal(challenge.challengerId, sender.id);
       assert.equal(challenge.recipientId, playerB.id);
       assert.equal(challenge.timeControl, tc);
       assert.equal(challenge.status, "PENDING");
       assert.ok(challenge.expiresAt > Date.now());
       assert.equal(challenge.timeControlSeconds, expectedSeconds[tc]);
+      await service.cancelChallenge(challenge.id, sender);
     }
   });
 

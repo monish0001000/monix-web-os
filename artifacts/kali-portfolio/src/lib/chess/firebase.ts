@@ -213,3 +213,45 @@ export function subscribeToChessAuth(callback: (user: User | null) => void): () 
   }
   return onAuthStateChanged(auth, callback);
 }
+
+let cachedServerOffsetMs = 0;
+let lastOffsetSyncAt = 0;
+
+/**
+ * Returns local epoch time adjusted by the measured server time offset
+ * to eliminate OS clock skew between two competing browser clients.
+ */
+export function getServerNowMs(): number {
+  return Date.now() + cachedServerOffsetMs;
+}
+
+/**
+ * Synchronizes server clock offset against same-origin HTTP Date header (zero Firestore reads)
+ * or RTDB `.info/serverTimeOffset` when available.
+ */
+export async function syncServerTimeOffset(): Promise<number> {
+  if (typeof window === "undefined") return 0;
+  if (Date.now() - lastOffsetSyncAt < 60_000) return cachedServerOffsetMs;
+  lastOffsetSyncAt = Date.now();
+  try {
+    const t0 = Date.now();
+    const res = await fetch(window.location.origin + "/manifest.json", {
+      method: "HEAD",
+      cache: "no-store",
+    }).catch(() => fetch(window.location.origin, { method: "HEAD", cache: "no-store" }));
+    const t1 = Date.now();
+    const dateHdr = res.headers.get("date");
+    if (dateHdr) {
+      const serverMs = Date.parse(dateHdr);
+      if (Number.isFinite(serverMs)) {
+        const midpointLocal = Math.round((t0 + t1) / 2);
+        const offset = serverMs - midpointLocal;
+        // Ignore jitter < 1200ms since HTTP Date header has 1-second resolution
+        cachedServerOffsetMs = Math.abs(offset) > 1200 ? offset : 0;
+      }
+    }
+  } catch {
+    // Non-critical; keep existing offset
+  }
+  return cachedServerOffsetMs;
+}

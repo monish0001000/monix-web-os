@@ -34,6 +34,12 @@ export interface ChessStorageAdapter {
   getChallenge(id: string): Promise<ChessChallenge | null>;
   getMatch(id: string): Promise<ChessMatch | null>;
   findActiveMatchForUser?(userId: string): Promise<ChessMatch | null>;
+  findPendingChallengeBetween?(userA: string, userB: string): Promise<ChessChallenge | null>;
+  checkAndRecordChallengeRateLimit?(
+    uid: string,
+    maxRequests?: number,
+    windowMs?: number
+  ): Promise<{ allowed: boolean; retryAfterSeconds: number }>;
   updateMatchFields?(id: string, partial: Partial<ChessMatch>): Promise<void>;
   subscribeChallenge(id: string, callback: (challenge: ChessChallenge | null) => void): () => void;
   subscribeMatch(id: string, callback: (match: ChessMatch | null) => void): () => void;
@@ -173,6 +179,57 @@ export class FirestoreChessStorageAdapter implements ChessStorageAdapter {
 
   async updateMatchFields(id: string, partial: Partial<ChessMatch>): Promise<void> {
     await updateDoc(doc(this.db, "matches", id), stripUndefined(partial));
+  }
+
+  async findPendingChallengeBetween(userA: string, userB: string): Promise<ChessChallenge | null> {
+    try {
+      const challengesRef = collection(this.db, "challenges");
+      const [outSnap, inSnap] = await Promise.all([
+        getDocs(query(challengesRef, where("challengerId", "==", userA), where("status", "==", "PENDING"), firestoreLimit(15))),
+        getDocs(query(challengesRef, where("challengerId", "==", userB), where("status", "==", "PENDING"), firestoreLimit(15))),
+      ]);
+      const now = Date.now();
+      for (const d of [...outSnap.docs, ...inSnap.docs]) {
+        const c = normalizeTimestamps(d.data() as ChessChallenge);
+        if (
+          c.status === "PENDING" &&
+          c.expiresAt > now &&
+          ((c.challengerId === userA && c.recipientId === userB) ||
+           (c.challengerId === userB && c.recipientId === userA))
+        ) {
+          return c;
+        }
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  async checkAndRecordChallengeRateLimit(
+    uid: string,
+    maxRequests = 5,
+    windowMs = 60_000
+  ): Promise<{ allowed: boolean; retryAfterSeconds: number }> {
+    const rateRef = doc(this.db, "chess_private", uid);
+    try {
+      return await firestoreRunTransaction(this.db, async (tx) => {
+        const snap = await tx.get(rateRef);
+        const now = Date.now();
+        const raw = snap.exists() ? (snap.data()?.challengeTimestamps as number[] | undefined) : undefined;
+        const recent = Array.isArray(raw) ? raw.filter((t) => typeof t === "number" && now - t < windowMs) : [];
+        if (recent.length >= maxRequests) {
+          const oldest = Math.min(...recent);
+          const retryAfterSeconds = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000));
+          return { allowed: false, retryAfterSeconds };
+        }
+        recent.push(now);
+        tx.set(rateRef, { uid, challengeTimestamps: recent, updatedAt: now }, { merge: true });
+        return { allowed: true, retryAfterSeconds: 0 };
+      });
+    } catch {
+      return { allowed: true, retryAfterSeconds: 0 };
+    }
   }
 
   subscribeChallenge(id: string, callback: (challenge: ChessChallenge | null) => void): () => void {
@@ -437,6 +494,41 @@ export class InMemoryChessStorageAdapter implements ChessStorageAdapter {
   async getMatch(id: string): Promise<ChessMatch | null> {
     const m = this.matches.get(id);
     return m ? JSON.parse(JSON.stringify(m)) : null;
+  }
+
+  private challengeRateLimits = new Map<string, number[]>();
+
+  async findPendingChallengeBetween(userA: string, userB: string): Promise<ChessChallenge | null> {
+    const now = Date.now();
+    for (const c of this.challenges.values()) {
+      if (
+        c.status === "PENDING" &&
+        c.expiresAt > now &&
+        ((c.challengerId === userA && c.recipientId === userB) ||
+         (c.challengerId === userB && c.recipientId === userA))
+      ) {
+        return JSON.parse(JSON.stringify(c));
+      }
+    }
+    return null;
+  }
+
+  async checkAndRecordChallengeRateLimit(
+    uid: string,
+    maxRequests = 5,
+    windowMs = 60_000
+  ): Promise<{ allowed: boolean; retryAfterSeconds: number }> {
+    const now = Date.now();
+    const recent = (this.challengeRateLimits.get(uid) || []).filter((t) => now - t < windowMs);
+    if (recent.length >= maxRequests) {
+      this.challengeRateLimits.set(uid, recent);
+      const oldest = Math.min(...recent);
+      const retryAfterSeconds = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000));
+      return { allowed: false, retryAfterSeconds };
+    }
+    recent.push(now);
+    this.challengeRateLimits.set(uid, recent);
+    return { allowed: true, retryAfterSeconds: 0 };
   }
 
   async findActiveMatchForUser(userId: string): Promise<ChessMatch | null> {

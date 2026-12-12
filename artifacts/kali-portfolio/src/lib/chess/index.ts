@@ -8,6 +8,7 @@ export * from "./friendTypes";
 export * from "./realtimePresence";
 export * from "./friendService";
 export * from "./challengeEvents";
+export * from "./notificationService";
 export * from "./firebase";
 export * from "./elo";
 export * from "./pgn";

@@ -24,6 +24,9 @@ interface MatchChatPanelProps {
   myUserId: string;
   myDisplayName: string;
   compact?: boolean;
+  isMatchEnded?: boolean;
+  onChatCommand?: (cmd: string) => string | void;
+  onNewOpponentMessage?: (msg: MatchChatMessage) => void;
 }
 
 const QUICK_PHRASES = ["Good luck!", "Nice move!", "GG!", "Well played!"];
@@ -39,6 +42,9 @@ export default function MatchChatPanel({
   myUserId,
   myDisplayName,
   compact = false,
+  isMatchEnded = false,
+  onChatCommand,
+  onNewOpponentMessage,
 }: MatchChatPanelProps) {
   const { palette } = useChessTheme();
   const [messages, setMessages] = useState<MatchChatMessage[]>([]);
@@ -67,17 +73,18 @@ export default function MatchChatPanel({
     const unsub = onSnapshot(
       q,
       (snap) => {
-        const rows: MatchChatMessage[] = snap.docs.map((d) => {
+        const dedup = new Map<string, MatchChatMessage>();
+        for (const d of snap.docs) {
           const data = d.data();
-          return {
+          dedup.set(d.id, {
             id: d.id,
             senderId: String(data.senderId || ""),
             senderName: String(data.senderName || "Player"),
             text: sanitizeChatText(String(data.text || "")),
             createdAt: Number(data.createdAt || Date.now()),
-          };
-        });
-        setMessages(rows);
+          });
+        }
+        setMessages(Array.from(dedup.values()));
       },
       (err) => {
         console.warn("[MatchChatPanel] Listener warning:", err.message);
@@ -88,26 +95,44 @@ export default function MatchChatPanel({
   }, [matchId]);
 
   useEffect(() => {
-    if (isOpen) {
+    if (messages.length > lastSeenCountRef.current) {
+      const newlyArrived = messages
+        .slice(lastSeenCountRef.current)
+        .filter((m) => m.senderId !== myUserId);
+      if (newlyArrived.length > 0 && onNewOpponentMessage) {
+        onNewOpponentMessage(newlyArrived[newlyArrived.length - 1]);
+      }
+      if (!isOpen && newlyArrived.length > 0) {
+        setUnreadCount((c) => c + newlyArrived.length);
+      }
+      lastSeenCountRef.current = messages.length;
+    } else if (isOpen) {
       lastSeenCountRef.current = messages.length;
       setUnreadCount(0);
       if (listRef.current) {
         listRef.current.scrollTop = listRef.current.scrollHeight;
       }
-    } else if (messages.length > lastSeenCountRef.current) {
-      const newlyArrived = messages
-        .slice(lastSeenCountRef.current)
-        .filter((m) => m.senderId !== myUserId).length;
-      if (newlyArrived > 0) {
-        setUnreadCount((c) => c + newlyArrived);
-      }
-      lastSeenCountRef.current = messages.length;
     }
-  }, [messages, isOpen, myUserId]);
+  }, [messages, isOpen, myUserId, onNewOpponentMessage]);
 
   const sendMessage = async (rawText: string) => {
     const text = sanitizeChatText(rawText);
     if (!text || isSending || !matchId) return;
+
+    if (text.startsWith("/") && onChatCommand) {
+      const cmdReply = onChatCommand(text);
+      setInputText("");
+      if (cmdReply) {
+        setChatError(cmdReply);
+        setTimeout(() => setChatError(null), 4000);
+      }
+      return;
+    }
+
+    if (isMatchEnded) {
+      setChatError("Match has ended — chat is read-only.");
+      return;
+    }
 
     const now = Date.now();
     sentTimestampsRef.current = sentTimestampsRef.current.filter((t) => now - t < RATE_WINDOW_MS);
@@ -214,23 +239,25 @@ export default function MatchChatPanel({
             )}
           </div>
 
-          <div className="px-2 py-1 border-t flex items-center gap-1 overflow-x-auto" style={{ borderColor: palette.surfaceBorder }}>
-            {QUICK_PHRASES.map((phrase) => (
-              <button
-                key={phrase}
-                type="button"
-                onClick={() => void sendMessage(phrase)}
-                className="px-2 py-0.5 rounded-full text-[10px] font-medium border whitespace-nowrap hover:opacity-80 shrink-0"
-                style={{
-                  background: palette.surfaceAlt,
-                  borderColor: palette.surfaceBorder,
-                  color: palette.textSecondary,
-                }}
-              >
-                {phrase}
-              </button>
-            ))}
-          </div>
+          {!isMatchEnded && (
+            <div className="px-2 py-1 border-t flex items-center gap-1 overflow-x-auto" style={{ borderColor: palette.surfaceBorder }}>
+              {QUICK_PHRASES.map((phrase) => (
+                <button
+                  key={phrase}
+                  type="button"
+                  onClick={() => void sendMessage(phrase)}
+                  className="px-2 py-0.5 rounded-full text-[10px] font-medium border whitespace-nowrap hover:opacity-80 shrink-0"
+                  style={{
+                    background: palette.surfaceAlt,
+                    borderColor: palette.surfaceBorder,
+                    color: palette.textSecondary,
+                  }}
+                >
+                  {phrase}
+                </button>
+              ))}
+            </div>
+          )}
 
           {chatError && (
             <div className="px-2.5 py-1 text-[10px]" style={{ color: palette.danger }}>
@@ -238,37 +265,43 @@ export default function MatchChatPanel({
             </div>
           )}
 
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void sendMessage(inputText);
-            }}
-            className="p-2 border-t flex items-center gap-1.5"
-            style={{ borderColor: palette.surfaceBorder }}
-          >
-            <input
-              type="text"
-              value={inputText}
-              onChange={(e) => setInputText(e.target.value)}
-              placeholder="Type a message..."
-              maxLength={500}
-              className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border text-xs outline-none"
-              style={{
-                background: palette.surfaceAlt,
-                borderColor: palette.surfaceBorder,
-                color: palette.textPrimary,
+          {isMatchEnded ? (
+            <div className="px-3 py-2 border-t text-[10px] text-center font-medium" style={{ borderColor: palette.surfaceBorder, color: palette.textMuted }}>
+              Match ended — chat is read-only.
+            </div>
+          ) : (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void sendMessage(inputText);
               }}
-            />
-            <button
-              type="submit"
-              disabled={!inputText.trim() || isSending}
-              className="p-1.5 rounded-lg text-white disabled:opacity-40 shrink-0"
-              style={{ background: palette.accent }}
-              title="Send message"
+              className="p-2 border-t flex items-center gap-1.5"
+              style={{ borderColor: palette.surfaceBorder }}
             >
-              <Send className="w-3.5 h-3.5" />
-            </button>
-          </form>
+              <input
+                type="text"
+                value={inputText}
+                onChange={(e) => setInputText(e.target.value)}
+                placeholder="Type message or /help..."
+                maxLength={500}
+                className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border text-xs outline-none"
+                style={{
+                  background: palette.surfaceAlt,
+                  borderColor: palette.surfaceBorder,
+                  color: palette.textPrimary,
+                }}
+              />
+              <button
+                type="submit"
+                disabled={!inputText.trim() || isSending}
+                className="p-1.5 rounded-lg text-white disabled:opacity-40 shrink-0"
+                style={{ background: palette.accent }}
+                title="Send message"
+              >
+                <Send className="w-3.5 h-3.5" />
+              </button>
+            </form>
+          )}
         </>
       )}
     </div>

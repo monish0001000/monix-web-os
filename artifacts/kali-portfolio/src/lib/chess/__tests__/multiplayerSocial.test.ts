@@ -1,14 +1,23 @@
 import { describe, it, expect, beforeEach, afterAll } from "vitest";
 import { InMemoryChessStorageAdapter, setChessStorageAdapter } from "../storageAdapter";
 import { ChessChallengeService } from "../challengeService";
-import { ChessMultiplayerService, MultiplayerError, computeLiveClocks } from "../multiplayerService";
+import {
+  ChessMultiplayerService,
+  MultiplayerError,
+  computeLiveClocks,
+  shouldAcceptMatchSnapshot,
+} from "../multiplayerService";
 import { ChessMatchmakingService } from "../matchmakingService";
 import { ChessMatchService } from "../matchService";
 import { InMemoryFriendService } from "../friendService";
 import { InMemoryRealtimePresenceEngine } from "../realtimePresence";
+import { ChessNotificationService } from "../notificationService";
 import { applyEpaDelta, calculateEpaDelta, INITIAL_EPA, MIN_EPA } from "../elo";
 import { sanitizeChatText } from "../../../components/chess/MatchChatPanel";
-import { deriveConnectionQuality } from "../../../components/chess/ConnectionStatusBar";
+import {
+  deriveConnectionQuality,
+  formatHeartbeatAge,
+} from "../../../components/chess/ConnectionStatusBar";
 import type { ChessUserIdentity } from "../types";
 
 const mockStorage: Record<string, string> = {};
@@ -495,6 +504,185 @@ describe("MONIX Chess Real-Time Multiplayer, Matchmaking & Social", () => {
     expect(deriveConnectionQuality(180, "Online")).toBe("Fair");
     expect(deriveConnectionQuality(420, "Online")).toBe("Poor");
     expect(deriveConnectionQuality(30, "Reconnecting")).toBe("Fair");
+    expect(deriveConnectionQuality(30, "Opponent Reconnecting")).toBe("Fair");
+    expect(deriveConnectionQuality(30, "Unstable Connection")).toBe("Fair");
+    expect(deriveConnectionQuality(30, "Connecting")).toBe("Good");
     expect(deriveConnectionQuality(30, "Disconnected")).toBe("Poor");
+    expect(formatHeartbeatAge(null)).toBe("Waiting");
+  });
+
+  it("enforces duplicate challenge prevention and rolling 5-request rate limit", async () => {
+    const carol: ChessUserIdentity = { id: "uid_carol", name: "Carol", rating: 1400 };
+    const c1 = await challengeService.createChallenge({
+      challenger: alice,
+      recipient: bob,
+      timeControl: "5m",
+    });
+
+    // Duplicate pending challenge to same player must be rejected
+    await expect(
+      challengeService.createChallenge({
+        challenger: alice,
+        recipient: bob,
+        timeControl: "5m",
+      })
+    ).rejects.toThrow("pending challenge already exists");
+
+    await challengeService.declineChallenge(c1.id, bob);
+
+    // Send 4 more valid requests (total 5 within window)
+    for (let i = 0; i < 4; i++) {
+      const target = i % 2 === 0 ? carol : bob;
+      const chal = await challengeService.createChallenge({
+        challenger: alice,
+        recipient: target,
+        timeControl: "3m",
+      });
+      await challengeService.cancelChallenge(chal.id, alice);
+    }
+
+    // 6th request in same window must trigger rate limiter with exact message
+    await expect(
+      challengeService.createChallenge({
+        challenger: alice,
+        recipient: bob,
+        timeControl: "1m",
+      })
+    ).rejects.toThrow("Too many requests sent. Please wait before trying again.");
+  });
+
+  it("enforces single-active-match invariant, idempotent moves, stale-snapshot guard & rematch isolation", async () => {
+    const carol: ChessUserIdentity = { id: "uid_carol", name: "Carol", rating: 1400 };
+    const c1 = await challengeService.createChallenge({
+      challenger: alice,
+      recipient: bob,
+      timeControl: "5m",
+    });
+    const { match } = await challengeService.acceptChallenge(c1.id, bob, "w");
+    await challengeService.confirmMatchReady(match.id, alice.id);
+    const live = await challengeService.confirmMatchReady(match.id, bob.id);
+
+    // Neither Alice nor Bob can start a second challenge while in an active match
+    await expect(
+      challengeService.createChallenge({
+        challenger: alice,
+        recipient: carol,
+        timeControl: "5m",
+      })
+    ).rejects.toThrow("active match");
+
+    // Idempotent move submission must apply once cleanly
+    const mv1 = await multiplayerService.submitMove({
+      matchId: live.id,
+      from: "e2",
+      to: "e4",
+      expectedPly: 0,
+      playerId: alice.id,
+      idempotencyId: "move_e2_e4_ply0",
+    });
+    expect(mv1.newPly).toBe(1);
+
+    const mv1Dup = await multiplayerService.submitMove({
+      matchId: live.id,
+      from: "e2",
+      to: "e4",
+      expectedPly: 0,
+      playerId: alice.id,
+      idempotencyId: "move_e2_e4_ply0",
+    });
+    expect(mv1Dup.newPly).toBe(1);
+    expect(mv1Dup.match.moves).toEqual(["e4"]);
+
+    // Draw offer clears automatically when next move is played
+    await multiplayerService.offerDraw(live.id, bob.id);
+    const mv2 = await multiplayerService.submitMove({
+      matchId: live.id,
+      from: "e7",
+      to: "e5",
+      expectedPly: 1,
+      playerId: bob.id,
+      idempotencyId: "move_e7_e5_ply1",
+    });
+    expect(mv2.match.drawOffer).toBeNull();
+
+    // Resign terminates match cleanly
+    const finished = await multiplayerService.resignMatch(live.id, alice.id);
+    expect(finished.status).toBe("COMPLETED");
+
+    // Stale snapshot guard rejects reverting COMPLETED back to IN_PROGRESS or lower ply
+    expect(shouldAcceptMatchSnapshot(finished, mv2.match)).toBe(false);
+    expect(shouldAcceptMatchSnapshot(mv2.match, mv1.match)).toBe(false);
+
+    // Rematch creates ONE new match without modifying previous completed match
+    const rematchChal = await challengeService.createChallenge({
+      challenger: bob,
+      recipient: alice,
+      timeControl: "5m",
+      isRematch: true,
+      previousMatchId: finished.id,
+    });
+    expect(rematchChal.isRematch).toBe(true);
+    const { match: rematchMatch } = await challengeService.acceptChallenge(rematchChal.id, alice, "w");
+    expect(rematchMatch.id).not.toBe(finished.id);
+    const oldSaved = await storage.getMatch(finished.id);
+    expect(oldSaved?.status).toBe("COMPLETED");
+  });
+
+  it("handles mutual simultaneous disconnection abort (0 EPA) and unified notification deduplication", async () => {
+    const chal = await challengeService.createChallenge({
+      challenger: alice,
+      recipient: bob,
+      timeControl: "10m",
+    });
+    const { match } = await challengeService.acceptChallenge(chal.id, bob, "w");
+    await challengeService.confirmMatchReady(match.id, alice.id);
+    const live = await challengeService.confirmMatchReady(match.id, bob.id);
+
+    // Both players disconnect for > 60s
+    await storage.runTransaction(async (tx) => {
+      const oldTs = Date.now() - 65_000;
+      await tx.updateMatch(live.id, {
+        whiteConnected: false,
+        blackConnected: false,
+        whiteDisconnectedAt: oldTs,
+        blackDisconnectedAt: oldTs,
+        whiteLastHeartbeat: oldTs,
+        blackLastHeartbeat: oldTs,
+      });
+    });
+
+    const aborted = await multiplayerService.abortMutualDisconnectMatch(live.id, alice.id, 60_000);
+    expect(aborted.status).toBe("ABORTED");
+    expect(aborted.winner).toBeNull();
+    expect(aborted.endReason).toBe("aborted");
+
+    // Unified notification deduplication
+    const notifService = new ChessNotificationService(null);
+    let received: any[] = [];
+    const unsub = notifService.subscribeUserNotifications(bob.id, (items) => {
+      received = items;
+    });
+    await notifService.sendNotification({
+      dedupKey: "dedup_test_1",
+      recipientId: bob.id,
+      senderId: alice.id,
+      senderName: alice.name,
+      type: "draw_offered",
+      text: "Alice offered a draw.",
+      matchId: live.id,
+    });
+    await notifService.sendNotification({
+      dedupKey: "dedup_test_1",
+      recipientId: bob.id,
+      senderId: alice.id,
+      senderName: alice.name,
+      type: "draw_offered",
+      text: "Alice offered a draw.",
+      matchId: live.id,
+    });
+    expect(received.length).toBe(1);
+    await notifService.markAllAsRead(bob.id, received);
+    expect(received[0].read).toBe(true);
+    unsub();
   });
 });

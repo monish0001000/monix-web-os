@@ -13,6 +13,13 @@ import {
   serverTimestamp,
   type Database,
 } from "firebase/database";
+import {
+  doc,
+  getDoc,
+  setDoc,
+  onSnapshot as firestoreOnSnapshot,
+  type Firestore,
+} from "firebase/firestore";
 import { getChessFirebase } from "./firebase";
 import {
   RealtimePresenceState,
@@ -398,21 +405,165 @@ export class InMemoryRealtimePresenceEngine implements ChessPresenceEngine {
   }
 }
 
+// ─── Firestore Cross-Device Presence Engine (when RTDB is absent) ────────────
+const FIRESTORE_PRESENCE_STALE_MS = 90_000;
+
+export class FirestoreRealtimePresenceEngine implements ChessPresenceEngine {
+  private currentUid: string | null = null;
+  private activeMatchId: string | null = null;
+  private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  private pageHideHandler: (() => void) | null = null;
+  private presenceUnsubs = new Map<string, () => void>();
+
+  constructor(private db: Firestore) {}
+
+  private async publishState(state: RealtimePresenceState, matchId: string | null) {
+    if (!this.currentUid) return;
+    try {
+      await setDoc(
+        doc(this.db, "user_presence", this.currentUid),
+        {
+          uid: this.currentUid,
+          state,
+          activeMatchId: matchId,
+          lastSeen: Date.now(),
+          updatedAt: Date.now(),
+        },
+        { merge: true }
+      );
+    } catch {
+      // Non-critical presence write
+    }
+  }
+
+  async start(uid: string, activeMatchId: string | null = null): Promise<() => void> {
+    if (this.currentUid === uid && this.heartbeatTimer) {
+      this.activeMatchId = activeMatchId;
+      await this.publishState(activeMatchId ? "in_game" : "online", activeMatchId);
+      return () => this.disconnect();
+    }
+
+    await this.disconnect();
+    this.currentUid = uid;
+    this.activeMatchId = activeMatchId;
+
+    await this.publishState(activeMatchId ? "in_game" : "online", activeMatchId);
+
+    this.heartbeatTimer = setInterval(() => {
+      if (this.currentUid) {
+        void this.publishState(this.activeMatchId ? "in_game" : "online", this.activeMatchId);
+      }
+    }, 30_000);
+
+    if (typeof window !== "undefined") {
+      this.pageHideHandler = () => {
+        if (this.currentUid) {
+          void this.publishState("offline", null);
+        }
+      };
+      window.addEventListener("pagehide", this.pageHideHandler);
+      window.addEventListener("beforeunload", this.pageHideHandler);
+    }
+
+    return () => this.disconnect();
+  }
+
+  async setInGame(matchId: string | null): Promise<void> {
+    this.activeMatchId = matchId;
+    await this.publishState(matchId ? "in_game" : "online", matchId);
+  }
+
+  private parseDoc(uid: string, data: Record<string, any> | undefined): UserPresenceSummary {
+    if (!data) {
+      return { uid, state: "offline", lastSeen: 0, activeMatchId: null, activeConnectionsCount: 0 };
+    }
+    const lastSeen = typeof data.lastSeen === "number" ? data.lastSeen : 0;
+    const isFresh = lastSeen > 0 && Date.now() - lastSeen <= FIRESTORE_PRESENCE_STALE_MS;
+    const rawState = (data.state as RealtimePresenceState) || "offline";
+    const state: RealtimePresenceState = isFresh && rawState !== "offline" ? rawState : "offline";
+    return {
+      uid,
+      state,
+      lastSeen,
+      activeMatchId: state === "in_game" ? data.activeMatchId || null : null,
+      activeConnectionsCount: state === "offline" ? 0 : 1,
+    };
+  }
+
+  subscribeUserPresence(uid: string, callback: (presence: UserPresenceSummary) => void): () => void {
+    const unsub = firestoreOnSnapshot(
+      doc(this.db, "user_presence", uid),
+      (snap) => {
+        callback(this.parseDoc(uid, snap.exists() ? (snap.data() as Record<string, any>) : undefined));
+      },
+      () => {
+        callback({ uid, state: "offline", lastSeen: 0, activeMatchId: null, activeConnectionsCount: 0 });
+      }
+    );
+    const key = `${uid}_${Math.random()}`;
+    const cleanup = () => {
+      unsub();
+      this.presenceUnsubs.delete(key);
+    };
+    this.presenceUnsubs.set(key, cleanup);
+    return cleanup;
+  }
+
+  async getUserPresence(uid: string): Promise<UserPresenceSummary> {
+    try {
+      const snap = await getDoc(doc(this.db, "user_presence", uid));
+      return this.parseDoc(uid, snap.exists() ? (snap.data() as Record<string, any>) : undefined);
+    } catch {
+      return { uid, state: "offline", lastSeen: 0, activeMatchId: null, activeConnectionsCount: 0 };
+    }
+  }
+
+  async disconnect(): Promise<void> {
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
+    if (typeof window !== "undefined" && this.pageHideHandler) {
+      window.removeEventListener("pagehide", this.pageHideHandler);
+      window.removeEventListener("beforeunload", this.pageHideHandler);
+      this.pageHideHandler = null;
+    }
+    if (this.currentUid) {
+      await this.publishState("offline", null);
+    }
+    this.currentUid = null;
+    this.activeMatchId = null;
+  }
+}
+
 // Global default instance
 let defaultPresenceEngine: ChessPresenceEngine | null = null;
+let defaultPresenceMode: "rtdb" | "firestore" | "memory" | null = null;
 
 export function getChessPresenceEngine(): ChessPresenceEngine {
-  if (defaultPresenceEngine) return defaultPresenceEngine;
-
   const fb = getChessFirebase();
-  if (fb.isConfigured && fb.rtdb) {
+  const desiredMode = fb.isConfigured && fb.rtdb
+    ? "rtdb"
+    : fb.isConfigured && fb.db && fb.auth?.currentUser
+      ? "firestore"
+      : "memory";
+
+  if (defaultPresenceEngine && defaultPresenceMode === desiredMode) {
+    return defaultPresenceEngine;
+  }
+
+  if (desiredMode === "rtdb" && fb.rtdb) {
     defaultPresenceEngine = new FirebaseRealtimePresenceEngine(fb.rtdb);
+  } else if (desiredMode === "firestore" && fb.db) {
+    defaultPresenceEngine = new FirestoreRealtimePresenceEngine(fb.db);
   } else {
     defaultPresenceEngine = new InMemoryRealtimePresenceEngine();
   }
+  defaultPresenceMode = desiredMode;
   return defaultPresenceEngine;
 }
 
 export function setChessPresenceEngine(engine: ChessPresenceEngine): void {
   defaultPresenceEngine = engine;
+  defaultPresenceMode = "memory";
 }

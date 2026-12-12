@@ -47,18 +47,24 @@ import IncomingInvitationCard from "./chess/IncomingInvitationCard";
 import MatchReadyOverlay from "./chess/MatchReadyOverlay";
 import TimeControlSelector from "./chess/TimeControlSelector";
 import MatchChatPanel from "./chess/MatchChatPanel";
-import ConnectionStatusBar, { getBrowserDownlinkMbps } from "./chess/ConnectionStatusBar";
+import ConnectionStatusBar, { type ConnectionState } from "./chess/ConnectionStatusBar";
+import NotificationCenterBell from "./chess/NotificationCenterBell";
 import { useChessTheme } from "./chess/chessTheme";
 import {
   getChessChallengeService,
   getChessMultiplayerService,
   getChessMatchmakingService,
   getChessPresenceService,
+  getChessNotificationService,
   computeLiveClocks,
+  shouldAcceptMatchSnapshot,
+  syncServerTimeOffset,
+  getServerNowMs,
   ALLOWED_TIME_CONTROLS,
   TIME_CONTROL_DESCRIPTIONS,
   ChessChallenge,
   ChessMatch,
+  ChessNotification,
   FriendPresence,
   TimeControl,
   ChessUserIdentity,
@@ -392,7 +398,7 @@ interface GameState {
   playerColor: PlayerColor;
   diffIdx: number;
   winner: string | null;
-  endReason: "checkmate" | "stalemate" | "draw" | "resign" | "forfeit" | "abandonment" | "timeout" | null;
+  endReason: "checkmate" | "stalemate" | "draw" | "resign" | "forfeit" | "abandonment" | "timeout" | "aborted" | null;
   resignedBy?: string;
   forfeitedBy?: string;
 }
@@ -706,6 +712,7 @@ export default function MonixChess({
   const challengeService = useMemo(() => getChessChallengeService(), [authState]);
   const multiplayerService = useMemo(() => getChessMultiplayerService(), [authState]);
   const matchmakingService = useMemo(() => getChessMatchmakingService(), [authState]);
+  const notificationService = useMemo(() => getChessNotificationService(), [authState]);
   const autoConfirmSentRef = useRef<Set<string>>(new Set());
 
   const [showFriendsPanel, setShowFriendsPanel] = useState(false);
@@ -722,12 +729,17 @@ export default function MonixChess({
   const [isSearchingQueue, setIsSearchingQueue] = useState(false);
   const [activeMatchId, setActiveMatchId] = useState<string | null>(null);
   const [activeMatch, setActiveMatch] = useState<ChessMatch | null>(null);
+  const activeMatchRef = useRef<ChessMatch | null>(null);
+  const activeMatchIdRef = useRef<string | null>(null);
   const [confirmAction, setConfirmAction] = useState<"resign" | "leave" | "draw" | null>(null);
   const [matchNotice, setMatchNotice] = useState<string | null>(null);
   const [myLatencyMs, setMyLatencyMs] = useState<number | null>(null);
-  const [myDownlinkMbps, setMyDownlinkMbps] = useState<number | null>(() => getBrowserDownlinkMbps());
+  const [myLastHeartbeatAt, setMyLastHeartbeatAt] = useState<number | null>(null);
+  const [notifications, setNotifications] = useState<ChessNotification[]>([]);
+  const [rematchSentChallenge, setRematchSentChallenge] = useState<ChessChallenge | null>(null);
   const prevOppConnectedRef = useRef<boolean | null>(null);
   const prevDrawOfferRef = useRef<PlayerColor | null>(null);
+  const prevNotifiedPlyRef = useRef<number>(-1);
   const [showReadyOverlay, setShowReadyOverlay] = useState(false);
   const [isSubmittingMove, setIsSubmittingMove] = useState(false);
   const [onlineError, setOnlineError] = useState<string | null>(null);
@@ -967,6 +979,23 @@ export default function MonixChess({
     }
   }, [chess]);
 
+  useEffect(() => {
+    void syncServerTimeOffset();
+  }, []);
+
+  useEffect(() => {
+    activeMatchRef.current = activeMatch;
+    activeMatchIdRef.current = activeMatchId;
+  }, [activeMatch, activeMatchId]);
+
+  useEffect(() => {
+    if (authState !== "authenticated" || !activeIdentity.id) {
+      setNotifications([]);
+      return;
+    }
+    return notificationService.subscribeUserNotifications(activeIdentity.id, setNotifications);
+  }, [authState, activeIdentity.id, notificationService]);
+
   // ── Timer tick (PvE/PvP local countdown & Online authoritative clock) ──────
   useEffect(() => {
     if (gameState.phase !== "playing") {
@@ -974,21 +1003,22 @@ export default function MonixChess({
       return;
     }
 
-    if (gameState.mode === "online" && activeMatch) {
+    if (gameState.mode === "online") {
       timerIntervalRef.current = setInterval(() => {
-        if (activeMatch.status !== "IN_PROGRESS") return;
-        const now = Date.now();
-        const { whiteMs: wMs, blackMs: bMs } = computeLiveClocks(activeMatch, now);
+        const cur = activeMatchRef.current;
+        if (!cur || cur.status !== "IN_PROGRESS") return;
+        const now = getServerNowMs();
+        const { whiteMs: wMs, blackMs: bMs } = computeLiveClocks(cur, now);
         setTimers({ w: Math.ceil(wMs / 1000), b: Math.ceil(bMs / 1000) });
 
-        const oppColor: PlayerColor = gameState.playerColor === "w" ? "b" : "w";
+        const oppColor: PlayerColor = cur.whitePlayer.id === activeIdentity.id ? "b" : "w";
         const oppMs = oppColor === "w" ? wMs : bMs;
-        const claimKey = `${activeMatch.id}:${activeMatch.moves.length}`;
+        const claimKey = `${cur.id}:${cur.moves.length}`;
         if (oppMs <= 0 && timeoutClaimedRef.current !== claimKey) {
           timeoutClaimedRef.current = claimKey;
-          void multiplayerService.claimTimeout(activeMatch.id, activeIdentity.id).catch(() => {});
+          void multiplayerService.claimTimeout(cur.id, activeIdentity.id).catch(() => {});
         }
-      }, 250);
+      }, 200);
       return () => { if (timerIntervalRef.current) clearInterval(timerIntervalRef.current); };
     }
 
@@ -999,7 +1029,7 @@ export default function MonixChess({
       });
     }, 1000);
     return () => { if (timerIntervalRef.current) clearInterval(timerIntervalRef.current); };
-  }, [gameState.phase, gameState.mode, gameState.playerColor, currentTurn, activeMatch, activeIdentity.id, multiplayerService]);
+  }, [gameState.phase, gameState.mode, currentTurn, activeIdentity.id, multiplayerService]);
 
   // Separate effect handles local timeout game-over cleanly (never inside setState updater!)
   useEffect(() => {
@@ -1040,12 +1070,39 @@ export default function MonixChess({
   // ── Single Active Match `onSnapshot` Subscription ──────────────────────────
   useEffect(() => {
     if (!activeMatchId) return;
+    prevNotifiedPlyRef.current = -1;
     const unsub = multiplayerService.subscribeMatch(activeMatchId, (match) => {
       if (!match) return;
+      if (!shouldAcceptMatchSnapshot(activeMatchRef.current, match)) {
+        return;
+      }
+      activeMatchRef.current = match;
       setActiveMatch(match);
 
       const isWhite = match.whitePlayer.id === activeIdentity.id;
       const myColor: PlayerColor = isWhite ? "w" : "b";
+      const oppPlayer = isWhite ? match.blackPlayer : match.whitePlayer;
+
+      // Notify on opponent's new move inside unified notification centre
+      if (
+        match.status === "IN_PROGRESS" &&
+        match.moves.length > 0 &&
+        match.currentTurn === myColor &&
+        prevNotifiedPlyRef.current !== -1 &&
+        match.moves.length > prevNotifiedPlyRef.current
+      ) {
+        const lastSan = match.moves[match.moves.length - 1];
+        void notificationService.sendNotification({
+          dedupKey: `opp_move_${match.id}_${match.moves.length}_${activeIdentity.id}`,
+          recipientId: activeIdentity.id,
+          senderId: oppPlayer.id,
+          senderName: oppPlayer.name,
+          type: "opponent_move",
+          text: `${oppPlayer.name} played ${lastSan}`,
+          matchId: match.id,
+        });
+      }
+      prevNotifiedPlyRef.current = match.moves.length;
 
       // Fast incremental board rehydration (avoids O(N) full PGN replay on every move)
       let boardChanged = true;
@@ -1142,29 +1199,70 @@ export default function MonixChess({
             // Pre-move became illegal in new position; ignore cleanly
           }
         }
-      } else if (match.status === "COMPLETED") {
+      } else if (match.status === "COMPLETED" || match.status === "ABORTED") {
         setShowReadyOverlay(false);
         setPremove(null);
         premoveRef.current = null;
         multiplayerService.setActiveMatchId(null);
-        recordOnlineMatch(match);
+        if (match.status === "COMPLETED") {
+          recordOnlineMatch(match);
+        }
         buildReviewSnaps();
         const winnerStr =
-          match.winner === "w" ? "WHITE" : match.winner === "b" ? "BLACK" : null;
+          match.status === "ABORTED"
+            ? null
+            : match.winner === "w"
+              ? "WHITE"
+              : match.winner === "b"
+                ? "BLACK"
+                : null;
         const reason: GameState["endReason"] =
-          match.endReason === "checkmate"
-            ? "checkmate"
-            : match.endReason === "stalemate"
-            ? "stalemate"
-            : match.endReason === "timeout"
-            ? "timeout"
-            : match.endReason === "resignation" || match.endReason === "resign"
-            ? "resign"
-            : match.endReason === "forfeit"
-            ? "forfeit"
-            : match.endReason === "abandonment"
-            ? "abandonment"
-            : "draw";
+          match.status === "ABORTED" || match.endReason === "aborted"
+            ? "aborted"
+            : match.endReason === "checkmate"
+              ? "checkmate"
+              : match.endReason === "stalemate"
+                ? "stalemate"
+                : match.endReason === "timeout"
+                  ? "timeout"
+                  : match.endReason === "resignation" || match.endReason === "resign"
+                    ? "resign"
+                    : match.endReason === "forfeit"
+                      ? "forfeit"
+                      : match.endReason === "abandonment"
+                        ? "abandonment"
+                        : "draw";
+
+        const termText =
+          reason === "aborted"
+            ? "Match aborted due to simultaneous disconnection (0 EPA)."
+            : reason === "resign"
+              ? `${match.resignedBy === activeIdentity.id ? "You resigned" : `${oppPlayer.name} resigned`}`
+              : reason === "timeout"
+                ? "Match ended on time"
+                : reason === "abandonment" || reason === "forfeit"
+                  ? "Match forfeited due to walkout/abandonment"
+                  : reason === "checkmate"
+                    ? "Checkmate!"
+                    : "Match ended in a draw";
+
+        void notificationService.sendNotification({
+          dedupKey: `completed_${match.id}_${activeIdentity.id}`,
+          recipientId: activeIdentity.id,
+          senderId: oppPlayer.id,
+          senderName: oppPlayer.name,
+          type:
+            reason === "resign"
+              ? "opponent_resigned"
+              : reason === "timeout"
+                ? "match_timeout"
+                : reason === "abandonment" || reason === "forfeit"
+                  ? "match_abandonment"
+                  : "match_completed",
+          text: termText,
+          matchId: match.id,
+        });
+
         setConfirmAction(null);
         setGameState((gs) => ({
           ...gs,
@@ -1179,7 +1277,7 @@ export default function MonixChess({
       }
     });
     return unsub;
-  }, [activeMatchId, activeIdentity.id, challengeService, multiplayerService, syncBoard, buildReviewSnaps, recordOnlineMatch]);
+  }, [activeMatchId, activeIdentity.id, challengeService, multiplayerService, notificationService, syncBoard, buildReviewSnaps, recordOnlineMatch]);
 
   // ── Online Challenges Subscription (only when authenticated) ───────────────
   useEffect(() => {
@@ -1194,24 +1292,48 @@ export default function MonixChess({
         (c) => c.recipientId === activeIdentity.id && c.status === "PENDING" && c.expiresAt > now
       );
       setIncomingChallenge(pendingIn || null);
+      if (pendingIn) {
+        void notificationService.sendNotification({
+          dedupKey: `chal_${pendingIn.id}_${activeIdentity.id}`,
+          recipientId: activeIdentity.id,
+          senderId: pendingIn.challengerId,
+          senderName: pendingIn.challengerName,
+          type: pendingIn.isRematch ? "rematch_requested" : "challenge_received",
+          text: pendingIn.isRematch
+            ? `${pendingIn.challengerName} requested a rematch (${pendingIn.timeControl})`
+            : `${pendingIn.challengerName} challenged you (${pendingIn.timeControl})`,
+          challengeId: pendingIn.id,
+        });
+      }
 
       const latestOut = challenges.find(
         (c) =>
           c.challengerId === activeIdentity.id &&
-          (c.status === "PENDING" || c.status === "ACCEPTED")
+          (c.status === "PENDING" ||
+            (c.status === "ACCEPTED" && c.resolvedAt && now - c.resolvedAt < 90_000))
       );
       if (latestOut) {
-        setOutgoingChallenge(latestOut);
-        if (latestOut.status === "ACCEPTED" && latestOut.matchId && activeMatchId !== latestOut.matchId) {
-          multiplayerService.setActiveMatchId(latestOut.matchId);
-          setActiveMatchId(latestOut.matchId);
-          setShowReadyOverlay(true);
-          setOutgoingChallenge(null);
+        if (latestOut.status === "PENDING") {
+          if (!latestOut.isRematch) setOutgoingChallenge(latestOut);
+        } else if (
+          latestOut.status === "ACCEPTED" &&
+          latestOut.matchId &&
+          activeMatchIdRef.current !== latestOut.matchId
+        ) {
+          void multiplayerService.getActiveMatchForUser(activeIdentity.id).then((activeM) => {
+            if (activeM && activeM.id === latestOut.matchId) {
+              setRematchSentChallenge(null);
+              setOutgoingChallenge(null);
+              multiplayerService.setActiveMatchId(latestOut.matchId!);
+              setActiveMatchId(latestOut.matchId!);
+              setShowReadyOverlay(true);
+            }
+          });
         }
       }
     });
     return unsub;
-  }, [authState, gameState.mode, showFriendsPanel, activeIdentity.id, activeMatchId, challengeService, multiplayerService]);
+  }, [authState, activeIdentity.id, challengeService, multiplayerService, notificationService]);
 
   // ── Matchmaking Ticket Subscription ─────────────────────────────────────────
   useEffect(() => {
@@ -1229,7 +1351,7 @@ export default function MonixChess({
     };
   }, [isSearchingQueue, activeIdentity.id, matchmakingService, multiplayerService]);
 
-  // ── Throttled Heartbeat + Latency Telemetry + Pagehide Disconnect (every 15s) ─
+  // ── Throttled Heartbeat + Ping Telemetry + Pagehide Disconnect (every 15s) ─
   useEffect(() => {
     if (gameState.mode !== "online" || gameState.phase !== "playing" || !activeMatch) return;
     const role: PlayerColor = activeMatch.whitePlayer.id === activeIdentity.id ? "w" : "b";
@@ -1237,14 +1359,12 @@ export default function MonixChess({
 
     const pushHeartbeat = async () => {
       const t0 = performance.now();
-      const dl = getBrowserDownlinkMbps();
-      setMyDownlinkMbps(dl);
       await multiplayerService.sendHeartbeat(matchId, activeIdentity.id, role, {
         latencyMs: myLatencyMs ?? undefined,
-        downlinkMbps: dl,
       });
       const rtt = Math.max(1, Math.round(performance.now() - t0));
       setMyLatencyMs(rtt);
+      setMyLastHeartbeatAt(getServerNowMs());
     };
 
     void pushHeartbeat();
@@ -1274,47 +1394,119 @@ export default function MonixChess({
       return;
     }
 
+    const now = getServerNowMs();
     const isWhite = activeMatch.whitePlayer.id === activeIdentity.id;
     const myColor: PlayerColor = isWhite ? "w" : "b";
-    const oppName = isWhite ? activeMatch.blackPlayer.name : activeMatch.whitePlayer.name;
+    const oppPlayer = isWhite ? activeMatch.blackPlayer : activeMatch.whitePlayer;
+    const oppName = oppPlayer.name;
+    const myConnected = isWhite ? activeMatch.whiteConnected : activeMatch.blackConnected;
+    const myLastHb = isWhite ? activeMatch.whiteLastHeartbeat : activeMatch.blackLastHeartbeat;
+    const myDisconnAt = isWhite ? activeMatch.whiteDisconnectedAt : activeMatch.blackDisconnectedAt;
     const oppConnected = isWhite ? activeMatch.blackConnected : activeMatch.whiteConnected;
     const oppLastHb = isWhite ? activeMatch.blackLastHeartbeat : activeMatch.whiteLastHeartbeat;
     const oppDisconnAt = isWhite ? activeMatch.blackDisconnectedAt : activeMatch.whiteDisconnectedAt;
+    const oppLatency = isWhite ? activeMatch.blackLatencyMs : activeMatch.whiteLatencyMs;
 
-    const isDisconnectedNow =
+    const isOppDisconnected =
       oppConnected === false ||
-      (typeof oppLastHb === "number" && Date.now() - oppLastHb > 30_000);
+      (typeof oppLastHb === "number" && now - oppLastHb > 25_000);
+    const isMeDisconnected =
+      myConnected === false ||
+      (typeof myLastHb === "number" && now - myLastHb > 25_000);
 
     if (prevOppConnectedRef.current === null) {
-      prevOppConnectedRef.current = !isDisconnectedNow;
-      if (!isDisconnectedNow) {
+      prevOppConnectedRef.current = !isOppDisconnected;
+      if (!isOppDisconnected) {
         setMatchNotice(`${oppName} connected`);
         setTimeout(() => setMatchNotice(null), 3000);
       }
-    } else if (prevOppConnectedRef.current && isDisconnectedNow) {
+    } else if (prevOppConnectedRef.current && isOppDisconnected) {
       prevOppConnectedRef.current = false;
       setMatchNotice(`${oppName} disconnected — 60s grace period active`);
-    } else if (!prevOppConnectedRef.current && !isDisconnectedNow) {
+      void notificationService.sendNotification({
+        dedupKey: `opp_disc_${activeMatch.id}_${oppDisconnAt || Math.floor(now / 15000)}`,
+        recipientId: activeIdentity.id,
+        senderId: oppPlayer.id,
+        senderName: oppName,
+        type: "opponent_disconnected",
+        text: `${oppName} lost connection (60s grace window started).`,
+        matchId: activeMatch.id,
+      });
+    } else if (!prevOppConnectedRef.current && !isOppDisconnected) {
       prevOppConnectedRef.current = true;
       setMatchNotice(`${oppName} reconnected`);
       setTimeout(() => setMatchNotice(null), 3500);
+      void notificationService.sendNotification({
+        dedupKey: `opp_reconn_${activeMatch.id}_${Math.floor(now / 15000)}`,
+        recipientId: activeIdentity.id,
+        senderId: oppPlayer.id,
+        senderName: oppName,
+        type: "opponent_reconnected",
+        text: `${oppName} reconnected to the match.`,
+        matchId: activeMatch.id,
+      });
+    }
+
+    if (typeof oppLatency === "number" && oppLatency >= 350) {
+      void notificationService.sendNotification({
+        dedupKey: `opp_unstable_${activeMatch.id}_${Math.floor(now / 60000)}`,
+        recipientId: activeIdentity.id,
+        senderId: oppPlayer.id,
+        senderName: oppName,
+        type: "connection_unstable",
+        text: `${oppName} has high latency (${oppLatency} ms).`,
+        matchId: activeMatch.id,
+      });
     }
 
     // Draw offer / decline notifications
-    if (prevDrawOfferRef.current && !activeMatch.drawOffer && activeMatch.status === "IN_PROGRESS") {
+    if (!prevDrawOfferRef.current && activeMatch.drawOffer && activeMatch.drawOffer !== myColor) {
+      void notificationService.sendNotification({
+        dedupKey: `draw_offer_${activeMatch.id}_${activeMatch.moves.length}`,
+        recipientId: activeIdentity.id,
+        senderId: oppPlayer.id,
+        senderName: oppName,
+        type: "draw_offered",
+        text: `${oppName} offered a draw.`,
+        matchId: activeMatch.id,
+      });
+    } else if (prevDrawOfferRef.current && !activeMatch.drawOffer && activeMatch.status === "IN_PROGRESS") {
       if (prevDrawOfferRef.current === myColor) {
         setMatchNotice(`${oppName} declined your draw offer`);
         setTimeout(() => setMatchNotice(null), 3500);
+        void notificationService.sendNotification({
+          dedupKey: `draw_declined_${activeMatch.id}_${activeMatch.moves.length}`,
+          recipientId: activeIdentity.id,
+          senderId: oppPlayer.id,
+          senderName: oppName,
+          type: "draw_declined",
+          text: `${oppName} declined your draw offer.`,
+          matchId: activeMatch.id,
+        });
       }
     }
     prevDrawOfferRef.current = activeMatch.drawOffer ?? null;
 
-    // Auto-claim abandonment forfeit if 60s grace period expires
-    const refTime = oppDisconnAt ?? oppLastHb;
-    if (isDisconnectedNow && refTime && Date.now() - refTime >= 60_000) {
+    // Simultaneous disconnection check -> mutual abort (0 EPA / 0 Elo)
+    const oppRefTime = oppDisconnAt ?? oppLastHb;
+    const myRefTime = myDisconnAt ?? myLastHb;
+    if (
+      isOppDisconnected &&
+      isMeDisconnected &&
+      oppRefTime &&
+      myRefTime &&
+      now - oppRefTime >= 60_000 &&
+      now - myRefTime >= 60_000
+    ) {
+      void multiplayerService.abortMutualDisconnectMatch(activeMatch.id, activeIdentity.id, 60_000).catch(() => {});
+      return;
+    }
+
+    // Single-player disconnection beyond 60s -> abandonment forfeit claim
+    if (isOppDisconnected && !isMeDisconnected && oppRefTime && now - oppRefTime >= 60_000) {
       void multiplayerService.claimDisconnectForfeit(activeMatch.id, activeIdentity.id, 60_000).catch(() => {});
     }
-  }, [gameState.mode, gameState.phase, activeMatch, activeIdentity.id, multiplayerService, heartbeatTick]);
+  }, [gameState.mode, gameState.phase, activeMatch, activeIdentity.id, multiplayerService, notificationService, heartbeatTick]);
 
   const checkGameOver = useCallback(() => {
     if (gameState.mode === "online") return;
@@ -1433,6 +1625,7 @@ export default function MonixChess({
           promotion,
           expectedPly,
           playerId: activeIdentity.id,
+          idempotencyId: `${activeMatch.id}_${expectedPly}_${activeIdentity.id}_${Date.now()}`,
         });
       } catch (err: unknown) {
         // Authoritative rollback on conflict/rejection
@@ -1793,6 +1986,7 @@ export default function MonixChess({
       handleReset();
       return;
     }
+    if (rematchSentChallenge) return;
     const isWhite = activeMatch.whitePlayer.id === activeIdentity.id;
     const opponent = isWhite ? activeMatch.blackPlayer : activeMatch.whitePlayer;
     const tc = activeMatch.timeControl || onlineTimeControl;
@@ -1806,16 +2000,66 @@ export default function MonixChess({
           rating: opponent.rating,
         },
         timeControl: tc,
+        isRematch: true,
+        previousMatchId: activeMatch.id,
       });
-      multiplayerService.setActiveMatchId(null);
-      setActiveMatchId(null);
-      setActiveMatch(null);
-      setOutgoingChallenge(chal);
-      setGameState({ phase: "setup", mode: "online", playerColor: "w", diffIdx: 0, winner: null, endReason: null });
+      setRematchSentChallenge(chal);
+      setMatchNotice(`Rematch request sent to ${opponent.name}`);
+      void notificationService.sendNotification({
+        dedupKey: `rematch_sent_${chal.id}_${opponent.id}`,
+        recipientId: opponent.id,
+        senderId: activeIdentity.id,
+        senderName: activeIdentity.name,
+        type: "rematch_requested",
+        text: `${activeIdentity.name} requested a rematch (${tc})`,
+        challengeId: chal.id,
+      });
     } catch (err: unknown) {
       setOnlineError(err instanceof Error ? err.message : "Could not send rematch challenge.");
     }
-  }, [activeMatch, activeIdentity, onlineTimeControl, challengeService, multiplayerService, handleReset]);
+  }, [activeMatch, rematchSentChallenge, activeIdentity, onlineTimeControl, challengeService, notificationService, handleReset]);
+
+  const handleChatCommand = useCallback(
+    (cmd: string): string | void => {
+      const clean = cmd.trim().toLowerCase();
+      if (clean === "/help" || clean === "/h") {
+        return "Commands: /draw, /resign, /rematch, /ping";
+      }
+      if (clean === "/ping") {
+        return `Ping: ${myLatencyMs !== null ? `${myLatencyMs} ms` : "measuring..."}`;
+      }
+      if (clean === "/draw" || clean === "/d") {
+        handleOfferDraw();
+        return;
+      }
+      if (clean === "/resign") {
+        handleResign();
+        return;
+      }
+      if (clean === "/rematch" || clean === "/r") {
+        void handleOnlineRematch();
+        return;
+      }
+      return "Unknown command. Try /help";
+    },
+    [myLatencyMs, handleOfferDraw, handleResign, handleOnlineRematch]
+  );
+
+  const handleNewOpponentChatMessage = useCallback(
+    (m: { id: string; senderId: string; senderName: string; text: string }) => {
+      if (!activeMatch?.id) return;
+      void notificationService.sendNotification({
+        dedupKey: `chat_${activeMatch.id}_${m.id}`,
+        recipientId: activeIdentity.id,
+        senderId: m.senderId,
+        senderName: m.senderName,
+        type: "chat_message",
+        text: `${m.senderName}: ${m.text}`,
+        matchId: activeMatch.id,
+      });
+    },
+    [activeMatch?.id, activeIdentity.id, notificationService]
+  );
 
   const handleNewSettings = useCallback(() => {
     isMatchRecordedRef.current = false;
@@ -2047,6 +2291,7 @@ export default function MonixChess({
     setChallengeTarget(null);
     setIsSearchingQueue(false);
     setOnlineError(null);
+    setRematchSentChallenge(null);
     setPremove(null);
     premoveRef.current = null;
     setSelected(null);
@@ -2131,7 +2376,7 @@ export default function MonixChess({
           ))}
         </div>
 
-        {/* Top bar: Friends, Auth, Theme toggle */}
+        {/* Top bar: Friends, Notifications, Auth, Theme toggle */}
         <div className="absolute top-4 right-4 flex items-center gap-2 z-20 flex-wrap justify-end">
           <button
             onClick={() => setShowFriendsPanel(true)}
@@ -2142,6 +2387,12 @@ export default function MonixChess({
             <Users className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">FRIENDS</span>
           </button>
+          <NotificationCenterBell
+            notifications={notifications}
+            onMarkRead={(id) => void notificationService.markAsRead(activeIdentity.id, id)}
+            onMarkAllRead={() => void notificationService.markAllAsRead(activeIdentity.id, notifications)}
+            onClear={(id) => void notificationService.clearNotification(activeIdentity.id, id)}
+          />
           <ChessAuthPill onOpenProfile={() => setShowProfileModal(true)} />
           <button
             onClick={() => setTheme(t => t === "dark" ? "light" : "dark")}
@@ -2503,6 +2754,13 @@ export default function MonixChess({
             <Users className="w-3.5 h-3.5" />
           </button>
 
+          <NotificationCenterBell
+            notifications={notifications}
+            onMarkRead={(id) => void notificationService.markAsRead(activeIdentity.id, id)}
+            onMarkAllRead={() => void notificationService.markAllAsRead(activeIdentity.id, notifications)}
+            onClear={(id) => void notificationService.clearNotification(activeIdentity.id, id)}
+          />
+
           {/* Operative Identity / Auth Pill */}
           <ChessAuthPill onOpenProfile={() => setShowProfileModal(true)} />
 
@@ -2532,40 +2790,51 @@ export default function MonixChess({
         </div>
       </header>
 
-      {/* Real-time Connection Telemetry Strip (Active Online Matches) */}
+      {/* Real-time Connection & Ping Monitor (Active Online Matches) */}
       {isOnline && activeMatch && (() => {
+        const nowMs = getServerNowMs();
         const isWhite = activeMatch.whitePlayer.id === activeIdentity.id;
         const myName = isWhite ? activeMatch.whitePlayer.name : activeMatch.blackPlayer.name;
         const oppName = isWhite ? activeMatch.blackPlayer.name : activeMatch.whitePlayer.name;
         const oppLat = isWhite ? activeMatch.blackLatencyMs ?? null : activeMatch.whiteLatencyMs ?? null;
-        const oppDl = isWhite ? activeMatch.blackDownlinkMbps ?? null : activeMatch.whiteDownlinkMbps ?? null;
         const oppConnected = isWhite ? activeMatch.blackConnected : activeMatch.whiteConnected;
         const oppDisconnAt = isWhite ? activeMatch.blackDisconnectedAt : activeMatch.whiteDisconnectedAt;
         const oppLastHb = isWhite ? activeMatch.blackLastHeartbeat : activeMatch.whiteLastHeartbeat;
         const refDisconn = oppDisconnAt ?? oppLastHb;
-        const graceRem = refDisconn ? Math.max(0, Math.ceil((60_000 - (Date.now() - refDisconn)) / 1000)) : null;
+        const graceRem = refDisconn ? Math.max(0, Math.ceil((60_000 - (nowMs - refDisconn)) / 1000)) : null;
 
-        const oppState =
+        const myState: ConnectionState =
+          myLastHeartbeatAt === null
+            ? "Connecting"
+            : myLatencyMs !== null && myLatencyMs >= 350
+              ? "Unstable Connection"
+              : "Online";
+
+        const oppState: ConnectionState =
           oppConnected === false
             ? "Disconnected"
             : isOpponentStale
-            ? "Reconnecting"
-            : "Online";
+              ? "Opponent Reconnecting"
+              : typeof oppLat === "number" && oppLat >= 350
+                ? "Unstable Connection"
+                : oppLastHb
+                  ? "Online"
+                  : "Connecting";
 
         return (
           <ConnectionStatusBar
             me={{
               name: myName,
-              connection: "Online",
+              connection: myState,
               latencyMs: myLatencyMs,
-              downlinkMbps: myDownlinkMbps,
+              lastHeartbeatAt: myLastHeartbeatAt,
             }}
             opponent={{
               name: oppName,
               connection: oppState,
               latencyMs: oppLat,
-              downlinkMbps: oppDl,
-              graceRemainingSec: oppState !== "Online" ? graceRem : null,
+              lastHeartbeatAt: oppLastHb ?? null,
+              graceRemainingSec: oppState === "Disconnected" || oppState === "Opponent Reconnecting" ? graceRem : null,
             }}
             surfaceBg={th.surface}
             borderColor={th.surfaceBorder}
@@ -2635,7 +2904,7 @@ export default function MonixChess({
                 <div className="text-[10px]" style={{ color: th.textMuted }}>Player 2</div>
               )}
               {isOnline && activeMatch?.blackPlayer.rating !== undefined && (
-                <div className="text-[10px]" style={{ color: th.textMuted }}>{activeMatch.blackPlayer.rating} EPA</div>
+                <div className="text-[10px]" style={{ color: th.textMuted }}>{activeMatch.blackPlayer.rating} Elo</div>
               )}
             </div>
             <div
@@ -2842,6 +3111,9 @@ export default function MonixChess({
                 myUserId={activeIdentity.id}
                 myDisplayName={activeIdentity.name}
                 compact
+                isMatchEnded={activeMatch.status === "COMPLETED" || activeMatch.status === "ABORTED"}
+                onChatCommand={handleChatCommand}
+                onNewOpponentMessage={handleNewOpponentChatMessage}
               />
             )}
           </div>
@@ -2865,7 +3137,7 @@ export default function MonixChess({
                 <div className="text-[10px]" style={{ color: th.textMuted }}>Player 1</div>
               )}
               {isOnline && activeMatch?.whitePlayer.rating !== undefined && (
-                <div className="text-[10px]" style={{ color: th.textMuted }}>{activeMatch.whitePlayer.rating} EPA</div>
+                <div className="text-[10px]" style={{ color: th.textMuted }}>{activeMatch.whitePlayer.rating} Elo</div>
               )}
             </div>
             <div
@@ -2912,6 +3184,9 @@ export default function MonixChess({
                 matchId={activeMatch.id}
                 myUserId={activeIdentity.id}
                 myDisplayName={activeIdentity.name}
+                isMatchEnded={activeMatch.status === "COMPLETED" || activeMatch.status === "ABORTED"}
+                onChatCommand={handleChatCommand}
+                onNewOpponentMessage={handleNewOpponentChatMessage}
               />
             </div>
           )}
@@ -2956,42 +3231,49 @@ export default function MonixChess({
         const didWin = gameState.winner === myWinColor;
         const isDraw = !gameState.winner;
 
-        const headline = isDraw
-          ? "Draw"
-          : isOnlineOrAi
-            ? didWin
-              ? "You Win!"
-              : "You Lost"
-            : gameState.winner === "WHITE"
-              ? "White Wins"
-              : "Black Wins";
+        const isAborted = gameState.endReason === "aborted";
+        const headline = isAborted
+          ? "Match Aborted"
+          : isDraw
+            ? "Draw"
+            : isOnlineOrAi
+              ? didWin
+                ? "You Win!"
+                : "You Lost"
+              : gameState.winner === "WHITE"
+                ? "White Wins"
+                : "Black Wins";
 
         const reasonLabel =
-          gameState.endReason === "checkmate"
-            ? "By Checkmate"
-            : gameState.endReason === "stalemate"
-              ? "By Stalemate"
-              : gameState.endReason === "resign"
-                ? gameState.mode === "online" && gameState.resignedBy
-                  ? gameState.resignedBy === activeIdentity.id
-                    ? "You resigned"
-                    : `${activeMatch ? (activeMatch.whitePlayer.id === gameState.resignedBy ? activeMatch.whitePlayer.name : activeMatch.blackPlayer.name) : "Opponent"} resigned`
-                  : "By Resignation"
-                : gameState.endReason === "forfeit" || gameState.endReason === "abandonment"
-                  ? gameState.forfeitedBy === activeIdentity.id
-                    ? "Match left (Forfeit)"
-                    : "Opponent left the match (Forfeit)"
-                  : gameState.endReason === "timeout"
-                    ? "On Time"
-                    : "Draw by Agreement";
+          isAborted
+            ? "Mutual Disconnection — Unrated"
+            : gameState.endReason === "checkmate"
+              ? "By Checkmate"
+              : gameState.endReason === "stalemate"
+                ? "By Stalemate"
+                : gameState.endReason === "resign"
+                  ? gameState.mode === "online" && gameState.resignedBy
+                    ? gameState.resignedBy === activeIdentity.id
+                      ? "You resigned"
+                      : `${activeMatch ? (activeMatch.whitePlayer.id === gameState.resignedBy ? activeMatch.whitePlayer.name : activeMatch.blackPlayer.name) : "Opponent"} resigned`
+                    : "By Resignation"
+                  : gameState.endReason === "forfeit" || gameState.endReason === "abandonment"
+                    ? gameState.forfeitedBy === activeIdentity.id
+                      ? "Match left (Forfeit)"
+                      : "Opponent left the match (Forfeit)"
+                    : gameState.endReason === "timeout"
+                      ? "On Time"
+                      : "Draw by Agreement";
 
         const epaDeltaBadge =
           gameState.mode === "online" || gameState.mode === "pve"
-            ? isDraw
-              ? "+0.5 EPA"
-              : didWin
-                ? "+1 EPA"
-                : "-1 EPA (min 0)"
+            ? isAborted
+              ? "0 EPA"
+              : isDraw
+                ? "+0.5 EPA"
+                : didWin
+                  ? "+1 EPA"
+                  : "-1 EPA (min 0)"
             : null;
 
         const accentBadgeColor = isDraw
@@ -3072,11 +3354,12 @@ export default function MonixChess({
                         handleReset();
                       }
                     }}
-                    className="py-2.5 px-3 rounded-xl text-xs font-bold text-white transition-all hover:opacity-90 active:scale-[0.98] flex items-center justify-center gap-1.5 shadow-sm"
+                    disabled={Boolean(rematchSentChallenge)}
+                    className="py-2.5 px-3 rounded-xl text-xs font-bold text-white transition-all hover:opacity-90 active:scale-[0.98] disabled:opacity-60 flex items-center justify-center gap-1.5 shadow-sm"
                     style={{ background: th.accent }}
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Rematch</span>
+                    <span>{rematchSentChallenge ? "Rematch Sent" : "Rematch"}</span>
                   </button>
                   <button
                     onClick={handleNextMatch}
