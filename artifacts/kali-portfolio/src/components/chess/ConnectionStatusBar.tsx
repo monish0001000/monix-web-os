@@ -64,9 +64,14 @@ export default function ConnectionStatusBar({
     myQuality === "Poor" ||
     oppQuality === "Poor" ||
     me.connection === "Unstable Connection" ||
-    opponent.connection === "Unstable Connection" ||
-    opponent.connection === "Disconnected" ||
-    opponent.connection === "Opponent Reconnecting";
+    opponent.connection === "Unstable Connection";
+
+  const recoveryTarget =
+    me.connection === "Reconnecting" || me.connection === "Disconnected"
+      ? { who: "Your connection", state: me.connection, sec: me.graceRemainingSec }
+      : opponent.connection === "Disconnected" || opponent.connection === "Opponent Reconnecting"
+        ? { who: opponent.name, state: opponent.connection, sec: opponent.graceRemainingSec }
+        : null;
 
   const renderBadge = (p: PlayerTelemetry, quality: ConnectionQuality, label: string) => {
     const color =
@@ -128,14 +133,27 @@ export default function ConnectionStatusBar({
         {renderBadge(me, myQuality, "You")}
         {renderBadge(opponent, oppQuality, "Opponent")}
       </div>
-      {poorWarning && (
+      {recoveryTarget && (
+        <div className="px-3 py-1.5 rounded-lg border-2 border-red-500 bg-red-600/15 text-red-600 dark:text-red-400 text-[11px] font-semibold flex items-center justify-between gap-2 animate-pulse">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <WifiOff className="w-3.5 h-3.5 shrink-0 text-red-500" />
+            <span className="truncate">
+              {recoveryTarget.who === "Your connection"
+                ? "Connection lost — Reconnecting..."
+                : `${recoveryTarget.who} disconnected — Recovery window active`}
+            </span>
+          </div>
+          {recoveryTarget.sec != null && (
+            <span className="px-2 py-0.5 rounded bg-red-600 text-white font-mono font-bold text-[11px] tabular-nums shrink-0">
+              {recoveryTarget.sec}s
+            </span>
+          )}
+        </div>
+      )}
+      {poorWarning && !recoveryTarget && (
         <div className="px-3 py-1 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-300 text-[11px] flex items-center gap-1.5">
           <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-          <span>
-            {opponent.connection === "Disconnected" || opponent.connection === "Opponent Reconnecting"
-              ? `Opponent connection interrupted${opponent.graceRemainingSec ? ` — ${opponent.graceRemainingSec}s grace window` : ""}. Clocks remain authoritative.`
-              : "Connection quality is currently degraded. Moves remain protected by server sequence validation."}
-          </span>
+          <span>Connection quality is currently degraded. Moves remain protected by server sequence validation.</span>
         </div>
       )}
     </div>

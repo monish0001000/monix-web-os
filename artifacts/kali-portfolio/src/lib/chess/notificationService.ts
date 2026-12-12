@@ -32,6 +32,7 @@ export type ChessNotificationType =
   | "opponent_resigned"
   | "opponent_disconnected"
   | "opponent_reconnected"
+  | "recovery_countdown"
   | "connection_unstable"
   | "match_timeout"
   | "match_abandonment"
@@ -142,6 +143,33 @@ export class ChessNotificationService {
     return item;
   }
 
+  /**
+   * Emits a transient local-only notification into the unified centre without
+   * writing to Firestore (zero extra writes for high-frequency events like opponent moves).
+   */
+  pushLocalNotification(params: SendNotificationParams): ChessNotification {
+    const now = Date.now();
+    const safeText = params.text.replace(/[\u0000-\u001F\u007F<>]/g, "").trim().slice(0, 300);
+    const id =
+      params.dedupKey ||
+      `${params.type}_${params.matchId || params.challengeId || "global"}_${params.recipientId}_${now}`;
+    const item: ChessNotification = {
+      id,
+      recipientId: params.recipientId,
+      senderId: params.senderId,
+      ...(params.senderName ? { senderName: params.senderName } : {}),
+      type: params.type,
+      text: safeText,
+      ...(params.matchId ? { matchId: params.matchId } : {}),
+      ...(params.challengeId ? { challengeId: params.challengeId } : {}),
+      read: false,
+      createdAt: now,
+    };
+    this.memoryStore.set(id, item);
+    this.emitLocal(params.recipientId);
+    return item;
+  }
+
   subscribeUserNotifications(
     uid: string,
     callback: (notifications: ChessNotification[]) => void
@@ -153,18 +181,45 @@ export class ChessNotificationService {
         where("recipientId", "==", uid),
         limit(30)
       );
-      return onSnapshot(
+      let remoteItems: ChessNotification[] = [];
+      const emitCombined = () => {
+        const merged = new Map<string, ChessNotification>();
+        for (const [id, n] of this.memoryStore.entries()) {
+          if (n.recipientId === uid) merged.set(id, n);
+        }
+        for (const n of remoteItems) {
+          merged.set(n.id, n);
+        }
+        callback(
+          Array.from(merged.values())
+            .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+            .slice(0, 30)
+        );
+      };
+
+      const unsubRemote = onSnapshot(
         q,
         (snap) => {
-          const items: ChessNotification[] = snap.docs
-            .map((d) => d.data() as ChessNotification)
-            .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-          callback(items);
+          remoteItems = snap.docs.map((d) => d.data() as ChessNotification);
+          emitCombined();
         },
         (err) => {
           console.warn("[NotificationService] Subscription warning:", err.message);
         }
       );
+
+      if (!this.listeners.has(uid)) {
+        this.listeners.set(uid, new Set());
+      }
+      const set = this.listeners.get(uid)!;
+      const localProxy = () => emitCombined();
+      set.add(localProxy);
+
+      return () => {
+        unsubRemote();
+        set.delete(localProxy);
+        if (set.size === 0) this.listeners.delete(uid);
+      };
     }
 
     if (!this.listeners.has(uid)) {

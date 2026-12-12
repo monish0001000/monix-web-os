@@ -512,12 +512,12 @@ export default function TopPanel({ openWindows: _openWindows = [], onOpenWindow,
                         title={`${proc.name} [${proc.pid}] — ${isSuspended ? "Suspended (Click to restore)" : isActive ? "Active (Click to minimize)" : "Running (Click to focus)"}`}
                         style={{
                           height: 32,
-                          minWidth: isMobile ? 38 : 124,
-                          maxWidth: isMobile ? 42 : 180,
-                          padding: isMobile ? "0 6px" : "0 10px",
+                          minWidth: 38,
+                          maxWidth: 46,
+                          padding: "0 8px",
                           display: "flex",
                           alignItems: "center",
-                          gap: 7,
+                          justifyContent: "center",
                           cursor: "pointer",
                           position: "relative",
                           borderRadius: "5px 5px 0 0",
@@ -540,6 +540,8 @@ export default function TopPanel({ openWindows: _openWindows = [], onOpenWindow,
                           flexShrink: 0,
                           opacity: isSuspended ? 0.65 : 1,
                         }}
+                        aria-label={`${proc.name} (${isSuspended ? "Suspended" : isActive ? "Active" : "Running"})`}
+                        data-taskbar-app={proc.id}
                       >
                         {/* Glowing Laser Rail on Top */}
                         <div
@@ -558,55 +560,25 @@ export default function TopPanel({ openWindows: _openWindows = [], onOpenWindow,
                           }}
                         />
 
-                        {/* High-Fidelity Neo-Cyberpunk Vector Icon */}
+                        {/* Icon-Only Taskbar Item */}
                         <div style={{ flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
-                          <CyberAppIcon appId={proc.id} size={16} glow={isActive} />
+                          <CyberAppIcon appId={proc.id} size={18} glow={isActive} />
                         </div>
 
-                        {/* App Title & PID (Desktop) */}
-                        {!isMobile && (
-                          <div style={{ display: "flex", flexDirection: "column", minWidth: 0, flex: 1 }}>
-                            <div
-                              style={{
-                                fontSize: 11,
-                                fontWeight: isActive ? 700 : 500,
-                                color: isActive ? "#ffffff" : "rgba(255, 255, 255, 0.75)",
-                                fontFamily: "'Ubuntu', 'Rajdhani', sans-serif",
-                                letterSpacing: "0.02em",
-                                whiteSpace: "nowrap",
-                                overflow: "hidden",
-                                textOverflow: "ellipsis",
-                                lineHeight: 1.15,
-                              }}
-                            >
-                              {proc.name}
-                            </div>
-                            <div
-                              style={{
-                                fontSize: 8.5,
-                                color: isActive ? theme.color : "rgba(255, 255, 255, 0.35)",
-                                fontFamily: "monospace",
-                                letterSpacing: "0.06em",
-                                lineHeight: 1,
-                              }}
-                            >
-                              {isSuspended ? "SUSP" : proc.pid}
-                            </div>
-                          </div>
-                        )}
-
-                        {/* Status LED Indicator */}
+                        {/* Compact Status LED Indicator */}
                         <div
                           style={{
-                            width: 5,
-                            height: 5,
+                            position: "absolute",
+                            bottom: 3,
+                            right: 4,
+                            width: 4,
+                            height: 4,
                             borderRadius: "50%",
-                            flexShrink: 0,
-                            background: isSuspended ? "#f59e0b" : isActive ? theme.color : "rgba(255, 255, 255, 0.3)",
+                            background: isSuspended ? "#f59e0b" : isActive ? theme.color : "rgba(255, 255, 255, 0.35)",
                             boxShadow: isSuspended
-                              ? "0 0 6px #f59e0b"
+                              ? "0 0 5px #f59e0b"
                               : isActive
-                              ? `0 0 6px ${theme.color}`
+                              ? `0 0 5px ${theme.color}`
                               : "none",
                           }}
                         />
@@ -619,28 +591,31 @@ export default function TopPanel({ openWindows: _openWindows = [], onOpenWindow,
                               playClickSound();
                               useOSStore.getState().killProcess(proc.id);
                             }}
-                            title="Terminate process"
+                            title={`Close ${proc.name}`}
+                            aria-label={`Close ${proc.name}`}
                             className="opacity-0 group-hover:opacity-100 transition-opacity"
                             style={{
-                              width: 14,
-                              height: 14,
+                              position: "absolute",
+                              top: 2,
+                              right: 2,
+                              width: 12,
+                              height: 12,
                               borderRadius: 3,
                               display: "flex",
                               alignItems: "center",
                               justifyContent: "center",
-                              fontSize: 10,
-                              color: "rgba(255, 255, 255, 0.6)",
-                              background: "rgba(255, 255, 255, 0.1)",
-                              flexShrink: 0,
-                              marginLeft: "auto",
+                              fontSize: 9,
+                              lineHeight: 1,
+                              color: "rgba(255, 255, 255, 0.85)",
+                              background: "rgba(15, 23, 42, 0.85)",
                             }}
                             onMouseEnter={(e) => {
                               e.currentTarget.style.color = "#ff4444";
                               e.currentTarget.style.background = "rgba(255, 50, 50, 0.3)";
                             }}
                             onMouseLeave={(e) => {
-                              e.currentTarget.style.color = "rgba(255, 255, 255, 0.6)";
-                              e.currentTarget.style.background = "rgba(255, 255, 255, 0.1)";
+                              e.currentTarget.style.color = "rgba(255, 255, 255, 0.85)";
+                              e.currentTarget.style.background = "rgba(15, 23, 42, 0.85)";
                             }}
                           >
                             ×

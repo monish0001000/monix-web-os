@@ -6,6 +6,7 @@ import ChessAuthPill from "./chess/ChessAuthPill";
 import PlayerProfileModal from "./chess/PlayerProfileModal";
 import IncomingInvitationCard from "./chess/IncomingInvitationCard";
 import OutgoingChallengeCard from "./chess/OutgoingChallengeCard";
+import NotificationCenterBell from "./chess/NotificationCenterBell";
 import {
   ChessThemeContext,
   CHESS_LIGHT_PALETTE,
@@ -17,12 +18,14 @@ import { getChessFirebase } from "@/lib/chess/firebase";
 import {
   getChessChallengeService,
   getChessMultiplayerService,
+  getChessNotificationService,
   type ChessChallenge,
+  type ChessNotification,
   type ChessUserIdentity,
 } from "@/lib/chess";
 import { doc, updateDoc } from "firebase/firestore";
 import type { FriendPresence, TimeControl } from "@/lib/chess/types";
-import { Trophy, Swords, Sun, Moon, Crown, Bell, Check, X } from "lucide-react";
+import { Trophy, Swords, Sun, Moon, Crown } from "lucide-react";
 
 interface ChessAppProps {
   onClose: () => void;
@@ -65,7 +68,7 @@ export default function ChessApp({
 
   const [pendingIncoming, setPendingIncoming] = useState<ChessChallenge[]>([]);
   const [globalOutgoing, setGlobalOutgoing] = useState<ChessChallenge | null>(null);
-  const [showNotifMenu, setShowNotifMenu] = useState(false);
+  const [notifications, setNotifications] = useState<ChessNotification[]>([]);
   const [isRespondingGlobal, setIsRespondingGlobal] = useState(false);
   const [isCancellingGlobal, setIsCancellingGlobal] = useState(false);
   const [globalChallengeError, setGlobalChallengeError] = useState<string | null>(null);
@@ -74,6 +77,7 @@ export default function ChessApp({
 
   const challengeService = useMemo(() => getChessChallengeService(), [authState]);
   const multiplayerService = useMemo(() => getChessMultiplayerService(), [authState]);
+  const notificationService = useMemo(() => getChessNotificationService(), [authState]);
 
   useEffect(() => {
     const unsub = initializeAuth();
@@ -181,13 +185,21 @@ export default function ChessApp({
     return unsub;
   }, [authState, activeIdentity?.id, challengeService, multiplayerService]);
 
+  useEffect(() => {
+    const uid = activeIdentity?.id || user?.uid;
+    if (authState !== "authenticated" || !uid) {
+      setNotifications([]);
+      return;
+    }
+    return notificationService.subscribeUserNotifications(uid, setNotifications);
+  }, [authState, activeIdentity?.id, user?.uid, notificationService]);
+
   const handleGlobalAcceptChallenge = async (challengeId: string) => {
     if (!activeIdentity) return;
     setIsRespondingGlobal(true);
     setGlobalChallengeError(null);
     try {
       const res = await challengeService.acceptChallenge(challengeId, activeIdentity);
-      setShowNotifMenu(false);
       multiplayerService.setActiveMatchId(res.match.id);
       setAcceptedMatchRequest({ matchId: res.match.id, nonce: Date.now() });
       setActiveTab("play");
@@ -312,124 +324,25 @@ export default function ChessApp({
             </div>
 
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 relative">
-              {/* Challenge Notifications Bell */}
-              {authState === "authenticated" && (
-                <div className="relative">
-                  <button
-                    onClick={() => setShowNotifMenu((v) => !v)}
-                    className="relative w-8 h-8 flex items-center justify-center rounded-xl border transition-colors hover:opacity-80"
-                    style={{
-                      background: pendingIncoming.length > 0 ? palette.accentBg : palette.surfaceAlt,
-                      borderColor: pendingIncoming.length > 0 ? palette.accentBorder : palette.surfaceBorder,
-                      color: pendingIncoming.length > 0 ? palette.accentText : palette.textSecondary,
-                    }}
-                    title="Challenge Notifications"
-                  >
-                    <Bell className="w-4 h-4" />
-                    {pendingIncoming.length > 0 && (
-                      <span
-                        className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full text-[10px] font-bold text-white flex items-center justify-center animate-pulse"
-                        style={{ background: "#ef4444" }}
-                      >
-                        {pendingIncoming.length}
-                      </span>
-                    )}
-                  </button>
-
-                  {showNotifMenu && (
-                    <div
-                      className="absolute right-0 top-full mt-2 w-72 sm:w-80 rounded-2xl border shadow-2xl z-50 p-3 space-y-2.5"
-                      style={{
-                        background: palette.surface,
-                        borderColor: palette.surfaceBorder,
-                        color: palette.textPrimary,
-                      }}
-                    >
-                      <div className="flex items-center justify-between pb-2 border-b" style={{ borderColor: palette.surfaceBorder }}>
-                        <span className="text-xs font-bold">Challenge Notifications</span>
-                        <button
-                          onClick={() => setShowNotifMenu(false)}
-                          className="p-1 rounded-lg hover:opacity-70"
-                          style={{ color: palette.textMuted }}
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-
-                      {globalChallengeError && (
-                        <div className="text-[11px] p-2 rounded-lg" style={{ background: palette.dangerBg, color: palette.danger }}>
-                          {globalChallengeError}
-                        </div>
-                      )}
-
-                      {pendingIncoming.length === 0 && !globalOutgoing ? (
-                        <div className="py-4 text-center text-xs" style={{ color: palette.textMuted }}>
-                          No active match challenges right now.
-                        </div>
-                      ) : (
-                        <div className="space-y-2 max-h-64 overflow-y-auto">
-                          {pendingIncoming.map((c) => (
-                            <div
-                              key={c.id}
-                              className="p-2.5 rounded-xl border space-y-2"
-                              style={{ background: palette.surfaceAlt, borderColor: palette.accentBorder }}
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-xs font-bold truncate">{c.challengerName}</span>
-                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded" style={{ background: palette.accentBg, color: palette.accentText }}>
-                                  {c.timeControl}
-                                </span>
-                              </div>
-                              <div className="flex items-center gap-1.5">
-                                <button
-                                  onClick={() => handleGlobalAcceptChallenge(c.id)}
-                                  disabled={isRespondingGlobal}
-                                  className="flex-1 py-1.5 rounded-lg text-white text-[11px] font-bold flex items-center justify-center gap-1 disabled:opacity-50"
-                                  style={{ background: palette.accent }}
-                                >
-                                  <Check className="w-3.5 h-3.5" /> Accept & Play
-                                </button>
-                                <button
-                                  onClick={() => handleGlobalDeclineChallenge(c.id)}
-                                  disabled={isRespondingGlobal}
-                                  className="px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold disabled:opacity-50"
-                                  style={{ borderColor: palette.surfaceBorder, color: palette.textSecondary }}
-                                >
-                                  Decline
-                                </button>
-                              </div>
-                            </div>
-                          ))}
-
-                          {globalOutgoing && (
-                            <div
-                              className="p-2.5 rounded-xl border flex items-center justify-between gap-2"
-                              style={{ background: palette.surfaceAlt, borderColor: palette.surfaceBorder }}
-                            >
-                              <div className="min-w-0">
-                                <div className="text-xs font-semibold truncate">
-                                  Waiting for {globalOutgoing.recipientName}
-                                </div>
-                                <div className="text-[10px]" style={{ color: palette.textMuted }}>
-                                  Time Control: {globalOutgoing.timeControl}
-                                </div>
-                              </div>
-                              <button
-                                onClick={() => handleGlobalCancelChallenge(globalOutgoing.id)}
-                                disabled={isCancellingGlobal}
-                                className="px-2 py-1 rounded-lg border text-[11px] font-semibold"
-                                style={{ borderColor: palette.surfaceBorder, color: palette.danger }}
-                              >
-                                Cancel
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
+              {/* Single Unified Match & Challenge Notification Centre */}
+              <NotificationCenterBell
+                notifications={notifications}
+                onMarkRead={(id) => void notificationService.markAsRead(myUserId, id)}
+                onMarkAllRead={() => void notificationService.markAllAsRead(myUserId, notifications)}
+                onClear={(id) => void notificationService.clearNotification(myUserId, id)}
+                pendingChallenges={pendingIncoming}
+                outgoingChallenge={globalOutgoing}
+                onAcceptChallenge={handleGlobalAcceptChallenge}
+                onDeclineChallenge={handleGlobalDeclineChallenge}
+                onCancelChallenge={handleGlobalCancelChallenge}
+                isProcessingChallenge={isRespondingGlobal || isCancellingGlobal}
+                challengeError={globalChallengeError}
+                onOpenMatch={(matchId) => {
+                  multiplayerService.setActiveMatchId(matchId);
+                  setAcceptedMatchRequest({ matchId, nonce: Date.now() });
+                  setActiveTab("play");
+                }}
+              />
 
               <ChessAuthPill onOpenProfile={() => setShowProfileModal(true)} />
 
@@ -473,6 +386,7 @@ export default function ChessApp({
               />
             ) : (
               <MonixChess
+                embeddedInChessApp={true}
                 onOpenDashboard={() => setActiveTab("dashboard")}
                 launchRequest={launchRequest}
                 challengeTargetRequest={challengeTargetRequest}

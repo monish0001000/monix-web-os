@@ -56,6 +56,8 @@ import {
   getChessMatchmakingService,
   getChessPresenceService,
   getChessNotificationService,
+  HEARTBEAT_STALE_THRESHOLD_MS,
+  DISCONNECT_RECOVERY_WINDOW_MS,
   computeLiveClocks,
   shouldAcceptMatchSnapshot,
   syncServerTimeOffset,
@@ -603,6 +605,7 @@ interface ReviewSnap {
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 export interface MonixChessProps {
+  embeddedInChessApp?: boolean;
   onOpenDashboard?: () => void;
   playerUid?: string;
   playerDisplayName?: string;
@@ -625,6 +628,7 @@ function getOrCreateGuestId(fallbackUid: string): string {
 }
 
 export default function MonixChess({
+  embeddedInChessApp = false,
   onOpenDashboard,
   playerUid = "user_monish",
   playerDisplayName = "Monish",
@@ -735,6 +739,10 @@ export default function MonixChess({
   const [matchNotice, setMatchNotice] = useState<string | null>(null);
   const [myLatencyMs, setMyLatencyMs] = useState<number | null>(null);
   const [myLastHeartbeatAt, setMyLastHeartbeatAt] = useState<number | null>(null);
+  const [isBrowserOffline, setIsBrowserOffline] = useState<boolean>(
+    typeof navigator !== "undefined" ? !navigator.onLine : false
+  );
+  const myDisconnectedAtRef = useRef<number | null>(null);
   const [notifications, setNotifications] = useState<ChessNotification[]>([]);
   const [rematchSentChallenge, setRematchSentChallenge] = useState<ChessChallenge | null>(null);
   const prevOppConnectedRef = useRef<boolean | null>(null);
@@ -981,6 +989,21 @@ export default function MonixChess({
 
   useEffect(() => {
     void syncServerTimeOffset();
+    if (typeof window === "undefined") return;
+    const onOffline = () => {
+      myDisconnectedAtRef.current = getServerNowMs();
+      setIsBrowserOffline(true);
+    };
+    const onOnline = () => {
+      myDisconnectedAtRef.current = null;
+      setIsBrowserOffline(false);
+    };
+    window.addEventListener("offline", onOffline);
+    window.addEventListener("online", onOnline);
+    return () => {
+      window.removeEventListener("offline", onOffline);
+      window.removeEventListener("online", onOnline);
+    };
   }, []);
 
   useEffect(() => {
@@ -1092,7 +1115,7 @@ export default function MonixChess({
         match.moves.length > prevNotifiedPlyRef.current
       ) {
         const lastSan = match.moves[match.moves.length - 1];
-        void notificationService.sendNotification({
+        notificationService.pushLocalNotification({
           dedupKey: `opp_move_${match.id}_${match.moves.length}_${activeIdentity.id}`,
           recipientId: activeIdentity.id,
           senderId: oppPlayer.id,
@@ -1409,10 +1432,11 @@ export default function MonixChess({
 
     const isOppDisconnected =
       oppConnected === false ||
-      (typeof oppLastHb === "number" && now - oppLastHb > 25_000);
+      (typeof oppLastHb === "number" && now - oppLastHb > HEARTBEAT_STALE_THRESHOLD_MS);
     const isMeDisconnected =
+      isBrowserOffline ||
       myConnected === false ||
-      (typeof myLastHb === "number" && now - myLastHb > 25_000);
+      (typeof myLastHb === "number" && now - myLastHb > HEARTBEAT_STALE_THRESHOLD_MS);
 
     if (prevOppConnectedRef.current === null) {
       prevOppConnectedRef.current = !isOppDisconnected;
@@ -1422,14 +1446,14 @@ export default function MonixChess({
       }
     } else if (prevOppConnectedRef.current && isOppDisconnected) {
       prevOppConnectedRef.current = false;
-      setMatchNotice(`${oppName} disconnected — 60s grace period active`);
+      setMatchNotice(`${oppName} disconnected — 15s recovery countdown active`);
       void notificationService.sendNotification({
         dedupKey: `opp_disc_${activeMatch.id}_${oppDisconnAt || Math.floor(now / 15000)}`,
         recipientId: activeIdentity.id,
         senderId: oppPlayer.id,
         senderName: oppName,
-        type: "opponent_disconnected",
-        text: `${oppName} lost connection (60s grace window started).`,
+        type: "recovery_countdown",
+        text: `${oppName} lost connection — 15s recovery countdown started.`,
         matchId: activeMatch.id,
       });
     } else if (!prevOppConnectedRef.current && !isOppDisconnected) {
@@ -1488,25 +1512,57 @@ export default function MonixChess({
     prevDrawOfferRef.current = activeMatch.drawOffer ?? null;
 
     // Simultaneous disconnection check -> mutual abort (0 EPA / 0 Elo)
-    const oppRefTime = oppDisconnAt ?? oppLastHb;
-    const myRefTime = myDisconnAt ?? myLastHb;
+    const oppRefTime =
+      oppDisconnAt ??
+      (oppLastHb ? oppLastHb + HEARTBEAT_STALE_THRESHOLD_MS : undefined);
+    const myRefTime =
+      myDisconnAt ??
+      myDisconnectedAtRef.current ??
+      (myLastHb ? myLastHb + HEARTBEAT_STALE_THRESHOLD_MS : undefined);
     if (
       isOppDisconnected &&
       isMeDisconnected &&
       oppRefTime &&
       myRefTime &&
-      now - oppRefTime >= 60_000 &&
-      now - myRefTime >= 60_000
+      now - oppRefTime >= DISCONNECT_RECOVERY_WINDOW_MS &&
+      now - myRefTime >= DISCONNECT_RECOVERY_WINDOW_MS
     ) {
-      void multiplayerService.abortMutualDisconnectMatch(activeMatch.id, activeIdentity.id, 60_000).catch(() => {});
+      void multiplayerService
+        .abortMutualDisconnectMatch(activeMatch.id, activeIdentity.id, DISCONNECT_RECOVERY_WINDOW_MS)
+        .catch(() => {});
       return;
     }
 
-    // Single-player disconnection beyond 60s -> abandonment forfeit claim
-    if (isOppDisconnected && !isMeDisconnected && oppRefTime && now - oppRefTime >= 60_000) {
-      void multiplayerService.claimDisconnectForfeit(activeMatch.id, activeIdentity.id, 60_000).catch(() => {});
+    // Single-player disconnection beyond 15s recovery countdown -> abandonment forfeit claim
+    if (
+      isOppDisconnected &&
+      !isMeDisconnected &&
+      oppRefTime &&
+      now - oppRefTime >= DISCONNECT_RECOVERY_WINDOW_MS
+    ) {
+      void multiplayerService
+        .claimDisconnectForfeit(activeMatch.id, activeIdentity.id, DISCONNECT_RECOVERY_WINDOW_MS)
+        .catch(() => {});
     }
-  }, [gameState.mode, gameState.phase, activeMatch, activeIdentity.id, multiplayerService, notificationService, heartbeatTick]);
+  }, [gameState.mode, gameState.phase, activeMatch, activeIdentity.id, isBrowserOffline, multiplayerService, notificationService, heartbeatTick]);
+
+  // Fast 1s countdown tick ONLY when a player is actively in disconnect recovery
+  useEffect(() => {
+    if (gameState.mode !== "online" || gameState.phase !== "playing" || !activeMatch) return;
+    const now = getServerNowMs();
+    const isWhite = activeMatch.whitePlayer.id === activeIdentity.id;
+    const oppConnected = isWhite ? activeMatch.blackConnected : activeMatch.whiteConnected;
+    const oppLastHb = isWhite ? activeMatch.blackLastHeartbeat : activeMatch.whiteLastHeartbeat;
+    const oppInterrupted =
+      oppConnected === false ||
+      (typeof oppLastHb === "number" && now - oppLastHb > HEARTBEAT_STALE_THRESHOLD_MS);
+    if (!oppInterrupted && !isBrowserOffline) return;
+
+    const timer = setInterval(() => {
+      setHeartbeatTick((t) => t + 1);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [gameState.mode, gameState.phase, activeMatch, activeIdentity.id, isBrowserOffline]);
 
   const checkGameOver = useCallback(() => {
     if (gameState.mode === "online") return;
@@ -1617,6 +1673,7 @@ export default function MonixChess({
 
       setIsSubmittingMove(true);
       setOnlineError(null);
+      const tMove0 = performance.now();
       try {
         await multiplayerService.submitMove({
           matchId: activeMatch.id,
@@ -1627,6 +1684,8 @@ export default function MonixChess({
           playerId: activeIdentity.id,
           idempotencyId: `${activeMatch.id}_${expectedPly}_${activeIdentity.id}_${Date.now()}`,
         });
+        const moveRtt = Math.max(1, Math.round(performance.now() - tMove0));
+        setMyLatencyMs(moveRtt);
       } catch (err: unknown) {
         // Authoritative rollback on conflict/rejection
         try {
@@ -2376,7 +2435,7 @@ export default function MonixChess({
           ))}
         </div>
 
-        {/* Top bar: Friends, Notifications, Auth, Theme toggle */}
+        {/* Top bar: Friends (plus standalone auth/notif/theme only when not inside ChessApp) */}
         <div className="absolute top-4 right-4 flex items-center gap-2 z-20 flex-wrap justify-end">
           <button
             onClick={() => setShowFriendsPanel(true)}
@@ -2387,21 +2446,25 @@ export default function MonixChess({
             <Users className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">FRIENDS</span>
           </button>
-          <NotificationCenterBell
-            notifications={notifications}
-            onMarkRead={(id) => void notificationService.markAsRead(activeIdentity.id, id)}
-            onMarkAllRead={() => void notificationService.markAllAsRead(activeIdentity.id, notifications)}
-            onClear={(id) => void notificationService.clearNotification(activeIdentity.id, id)}
-          />
-          <ChessAuthPill onOpenProfile={() => setShowProfileModal(true)} />
-          <button
-            onClick={() => setTheme(t => t === "dark" ? "light" : "dark")}
-            style={{ color: th.textSecondary, border: `1px solid ${th.surfaceBorder}`, background: th.surface }}
-            className="w-9 h-9 flex items-center justify-center rounded-sm hover:opacity-80 transition-opacity"
-            title="Toggle theme"
-          >
-            {theme === "dark" ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-          </button>
+          {!embeddedInChessApp && (
+            <>
+              <NotificationCenterBell
+                notifications={notifications}
+                onMarkRead={(id) => void notificationService.markAsRead(activeIdentity.id, id)}
+                onMarkAllRead={() => void notificationService.markAllAsRead(activeIdentity.id, notifications)}
+                onClear={(id) => void notificationService.clearNotification(activeIdentity.id, id)}
+              />
+              <ChessAuthPill onOpenProfile={() => setShowProfileModal(true)} />
+              <button
+                onClick={() => setTheme(t => t === "dark" ? "light" : "dark")}
+                style={{ color: th.textSecondary, border: `1px solid ${th.surfaceBorder}`, background: th.surface }}
+                className="w-9 h-9 flex items-center justify-center rounded-sm hover:opacity-80 transition-opacity"
+                title="Toggle theme"
+              >
+                {theme === "dark" ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              </button>
+            </>
+          )}
         </div>
 
         <div className="relative z-10 w-full max-w-md pt-10 sm:pt-0">
@@ -2626,7 +2689,7 @@ export default function MonixChess({
     isOnline &&
     gameState.phase === "playing" &&
     oppOnlineHeartbeat &&
-    Date.now() - oppOnlineHeartbeat > 45_000 &&
+    getServerNowMs() - oppOnlineHeartbeat > HEARTBEAT_STALE_THRESHOLD_MS &&
     heartbeatTick >= 0
   );
   const incomingDrawOffer = Boolean(
@@ -2707,14 +2770,18 @@ export default function MonixChess({
         ))}
       </div>
 
-      {/* ── Header ── */}
+      {/* ── Match Status Bar (compact when embedded in ChessApp to avoid duplicate headers) ── */}
       <header
-        className="relative z-10 flex items-center justify-between px-3 sm:px-4 py-2.5 gap-2"
+        className="relative z-10 flex items-center justify-between px-3 sm:px-4 py-2 gap-2 flex-wrap"
         style={{ borderBottom: `1px solid ${th.surfaceBorder}`, background: th.surface }}
       >
         <div className="flex items-center gap-2 sm:gap-3">
-          <span className="text-lg sm:text-xl font-black tracking-[0.2em]" style={{ color: th.accent }}>MONIX</span>
-          <span className="text-[9px] font-mono hidden sm:inline" style={{ color: th.textMuted }}>CHESS</span>
+          {!embeddedInChessApp && (
+            <>
+              <span className="text-lg sm:text-xl font-black tracking-[0.2em]" style={{ color: th.accent }}>MONIX</span>
+              <span className="text-[9px] font-mono hidden sm:inline" style={{ color: th.textMuted }}>CHESS</span>
+            </>
+          )}
           {gameState.mode === "pve" ? (
             <span className="text-[9px] font-mono px-1.5 py-0.5 border" style={{ borderColor: diff.hex + "80", color: diff.hex }}>
               {diff.name.toUpperCase()}
@@ -2754,26 +2821,30 @@ export default function MonixChess({
             <Users className="w-3.5 h-3.5" />
           </button>
 
-          <NotificationCenterBell
-            notifications={notifications}
-            onMarkRead={(id) => void notificationService.markAsRead(activeIdentity.id, id)}
-            onMarkAllRead={() => void notificationService.markAllAsRead(activeIdentity.id, notifications)}
-            onClear={(id) => void notificationService.clearNotification(activeIdentity.id, id)}
-          />
+          {!embeddedInChessApp && (
+            <>
+              <NotificationCenterBell
+                notifications={notifications}
+                onMarkRead={(id) => void notificationService.markAsRead(activeIdentity.id, id)}
+                onMarkAllRead={() => void notificationService.markAllAsRead(activeIdentity.id, notifications)}
+                onClear={(id) => void notificationService.clearNotification(activeIdentity.id, id)}
+              />
 
-          {/* Operative Identity / Auth Pill */}
-          <ChessAuthPill onOpenProfile={() => setShowProfileModal(true)} />
+              {/* Operative Identity / Auth Pill */}
+              <ChessAuthPill onOpenProfile={() => setShowProfileModal(true)} />
 
-          {/* Theme toggle */}
-          <Tip label={theme === "dark" ? "Switch to Light" : "Switch to Dark"}>
-            <button
-              onClick={() => setTheme(t => t === "dark" ? "light" : "dark")}
-              className="w-7 h-7 flex items-center justify-center rounded-sm transition-opacity hover:opacity-70"
-              style={{ color: th.textSecondary, border: `1px solid ${th.ctrlBorder}` }}
-            >
-              {theme === "dark" ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-            </button>
-          </Tip>
+              {/* Theme toggle */}
+              <Tip label={theme === "dark" ? "Switch to Light" : "Switch to Dark"}>
+                <button
+                  onClick={() => setTheme(t => t === "dark" ? "light" : "dark")}
+                  className="w-7 h-7 flex items-center justify-center rounded-sm transition-opacity hover:opacity-70"
+                  style={{ color: th.textSecondary, border: `1px solid ${th.ctrlBorder}` }}
+                >
+                  {theme === "dark" ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+                </button>
+              </Tip>
+            </>
+          )}
 
           <Tip label="Quit to Main Menu">
             <button
@@ -2800,15 +2871,26 @@ export default function MonixChess({
         const oppConnected = isWhite ? activeMatch.blackConnected : activeMatch.whiteConnected;
         const oppDisconnAt = isWhite ? activeMatch.blackDisconnectedAt : activeMatch.whiteDisconnectedAt;
         const oppLastHb = isWhite ? activeMatch.blackLastHeartbeat : activeMatch.whiteLastHeartbeat;
-        const refDisconn = oppDisconnAt ?? oppLastHb;
-        const graceRem = refDisconn ? Math.max(0, Math.ceil((60_000 - (nowMs - refDisconn)) / 1000)) : null;
+
+        const oppRecoveryStart =
+          oppDisconnAt ??
+          (oppLastHb ? oppLastHb + HEARTBEAT_STALE_THRESHOLD_MS : null);
+        const oppGraceRem = oppRecoveryStart
+          ? Math.max(0, Math.ceil((oppRecoveryStart + DISCONNECT_RECOVERY_WINDOW_MS - nowMs) / 1000))
+          : null;
+
+        const myGraceRem = myDisconnectedAtRef.current
+          ? Math.max(0, Math.ceil((myDisconnectedAtRef.current + DISCONNECT_RECOVERY_WINDOW_MS - nowMs) / 1000))
+          : null;
 
         const myState: ConnectionState =
-          myLastHeartbeatAt === null
-            ? "Connecting"
-            : myLatencyMs !== null && myLatencyMs >= 350
-              ? "Unstable Connection"
-              : "Online";
+          isBrowserOffline
+            ? "Reconnecting"
+            : myLastHeartbeatAt === null
+              ? "Connecting"
+              : myLatencyMs !== null && myLatencyMs >= 350
+                ? "Unstable Connection"
+                : "Online";
 
         const oppState: ConnectionState =
           oppConnected === false
@@ -2828,13 +2910,14 @@ export default function MonixChess({
               connection: myState,
               latencyMs: myLatencyMs,
               lastHeartbeatAt: myLastHeartbeatAt,
+              graceRemainingSec: myState === "Reconnecting" ? myGraceRem : null,
             }}
             opponent={{
               name: oppName,
               connection: oppState,
               latencyMs: oppLat,
               lastHeartbeatAt: oppLastHb ?? null,
-              graceRemainingSec: oppState === "Disconnected" || oppState === "Opponent Reconnecting" ? graceRem : null,
+              graceRemainingSec: oppState === "Disconnected" || oppState === "Opponent Reconnecting" ? oppGraceRem : null,
             }}
             surfaceBg={th.surface}
             borderColor={th.surfaceBorder}

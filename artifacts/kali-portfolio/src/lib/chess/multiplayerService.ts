@@ -78,6 +78,9 @@ export class MultiplayerError extends Error {
   }
 }
 
+export const HEARTBEAT_STALE_THRESHOLD_MS = 25_000;
+export const DISCONNECT_RECOVERY_WINDOW_MS = 15_000;
+
 export interface LiveClockSnapshot {
   whiteMs: number;
   blackMs: number;
@@ -521,7 +524,7 @@ export class ChessMultiplayerService {
   async claimDisconnectForfeit(
     matchId: string,
     claimantId: string,
-    gracePeriodMs = 60_000
+    gracePeriodMs = DISCONNECT_RECOVERY_WINDOW_MS
   ): Promise<ChessMatch> {
     const completed = await this.storage.runTransaction(async (tx) => {
       const match = await tx.getMatch(matchId);
@@ -539,7 +542,9 @@ export class ChessMultiplayerService {
       const oppLastHb = isWhite ? match.blackLastHeartbeat : match.whiteLastHeartbeat;
       const oppDisconnectedAt = isWhite ? match.blackDisconnectedAt : match.whiteDisconnectedAt;
       const now = getServerNowMs();
-      const refTime = oppDisconnectedAt ?? oppLastHb;
+      const refTime =
+        oppDisconnectedAt ??
+        (oppLastHb ? oppLastHb + HEARTBEAT_STALE_THRESHOLD_MS : undefined);
 
       if (oppConnected !== false && (!refTime || now - refTime < gracePeriodMs)) {
         throw new MultiplayerError(
@@ -581,7 +586,7 @@ export class ChessMultiplayerService {
   async abortMutualDisconnectMatch(
     matchId: string,
     initiatorId: string,
-    gracePeriodMs = 60_000
+    gracePeriodMs = DISCONNECT_RECOVERY_WINDOW_MS
   ): Promise<ChessMatch> {
     return await this.storage.runTransaction(async (tx) => {
       const match = await tx.getMatch(matchId);
@@ -599,13 +604,17 @@ export class ChessMultiplayerService {
       const now = getServerNowMs();
       const wDisc =
         match.whiteConnected === false ||
-        (typeof match.whiteLastHeartbeat === "number" && now - match.whiteLastHeartbeat > 30_000);
+        (typeof match.whiteLastHeartbeat === "number" && now - match.whiteLastHeartbeat > HEARTBEAT_STALE_THRESHOLD_MS);
       const bDisc =
         match.blackConnected === false ||
-        (typeof match.blackLastHeartbeat === "number" && now - match.blackLastHeartbeat > 30_000);
+        (typeof match.blackLastHeartbeat === "number" && now - match.blackLastHeartbeat > HEARTBEAT_STALE_THRESHOLD_MS);
 
-      const wRef = match.whiteDisconnectedAt ?? match.whiteLastHeartbeat;
-      const bRef = match.blackDisconnectedAt ?? match.blackLastHeartbeat;
+      const wRef =
+        match.whiteDisconnectedAt ??
+        (match.whiteLastHeartbeat ? match.whiteLastHeartbeat + HEARTBEAT_STALE_THRESHOLD_MS : undefined);
+      const bRef =
+        match.blackDisconnectedAt ??
+        (match.blackLastHeartbeat ? match.blackLastHeartbeat + HEARTBEAT_STALE_THRESHOLD_MS : undefined);
       const bothExpired =
         wDisc &&
         bDisc &&
