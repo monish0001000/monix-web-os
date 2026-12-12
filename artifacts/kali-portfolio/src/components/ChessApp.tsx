@@ -73,16 +73,11 @@ export default function ChessApp({
   const [isCancellingGlobal, setIsCancellingGlobal] = useState(false);
   const [globalChallengeError, setGlobalChallengeError] = useState<string | null>(null);
 
-  const { user, profile, authState, initialize: initializeAuth } = useChessAuth();
+  const { user, profile, authState } = useChessAuth();
 
   const challengeService = useMemo(() => getChessChallengeService(), [authState]);
   const multiplayerService = useMemo(() => getChessMultiplayerService(), [authState]);
   const notificationService = useMemo(() => getChessNotificationService(), [authState]);
-
-  useEffect(() => {
-    const unsub = initializeAuth();
-    return unsub;
-  }, [initializeAuth]);
 
   // Lightweight Firestore presence heartbeat so online status syncs across users without RTDB
   useEffect(() => {

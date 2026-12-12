@@ -7,6 +7,7 @@ import CommVideoCall from './comm/CommVideoCall';
 import CommSettingsModal from './comm/CommSettingsModal';
 import { Peer, Message, CallSignal, CallHistoryEntry, CallParticipant, CallSession } from './comm/CommTypes';
 import { createCommChannel, CommChannel, getSavedCommBackend, CommBackendType } from '@/lib/CommSignalingClient';
+import { useChessAuth } from '@/lib/chess/auth/useChessAuth';
 
 interface SecureCommAppProps {
   onClose: () => void;
@@ -21,6 +22,7 @@ interface SecureCommAppProps {
 export default function SecureCommApp({
   onClose, onMinimize, isActive, onFocus, initialX, initialY, zIndex,
 }: SecureCommAppProps) {
+  const { user, profile } = useChessAuth();
   const [localPeer, setLocalPeer] = useState<Peer | null>(null);
   const [peers, setPeers] = useState<Peer[]>([]);
   const [activeChat, setActiveChat] = useState<Peer | null>(null);
@@ -78,8 +80,17 @@ export default function SecureCommApp({
   useEffect(() => {
     const savedAlias = localStorage.getItem('monix_alias');
     const savedId = localStorage.getItem('monix_id');
-    if (savedAlias && savedId) setLocalPeer({ id: savedId, alias: savedAlias });
-  }, []);
+    if (savedAlias && savedId) {
+      setLocalPeer({ id: savedId, alias: savedAlias });
+      return;
+    }
+    if (user) {
+      const alias = profile?.username || user.displayName || user.email?.split('@')[0] || 'operative';
+      localStorage.setItem('monix_alias', alias);
+      localStorage.setItem('monix_id', user.uid);
+      setLocalPeer({ id: user.uid, alias });
+    }
+  }, [user, profile]);
 
   const handleIncomingMessage = (msg: Message) => {
     setMessages(prev => [...prev, msg]);

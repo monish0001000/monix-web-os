@@ -160,7 +160,7 @@ export default function FileExplorer({
   const localFileInputRef = useRef<HTMLInputElement>(null);
 
   // ── VFS Write Protection Clearance State ──
-  const [isVFSLocked, setIsVFSLocked]                 = useState<boolean>(true);
+  const [isVFSLocked, setIsVFSLocked]                 = useState<boolean>(false);
   const [showLockModal, setShowLockModal]             = useState<boolean>(false);
   const [passcode, setPasscode]                       = useState<string>("");
   const [passcodeError, setPasscodeError]             = useState<string>("");

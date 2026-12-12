@@ -42,6 +42,7 @@ interface ChessAuthState {
 }
 
 let activeSubscriptionCleanup: (() => void) | null = null;
+let isInitializingOrActive = false;
 
 export const useChessAuthStore = create<ChessAuthState>((set, get) => ({
   user: null,
@@ -56,9 +57,9 @@ export const useChessAuthStore = create<ChessAuthState>((set, get) => ({
     const { isConfigured } = getChessFirebase();
     set({ isConfigured });
 
-    if (activeSubscriptionCleanup) {
-      activeSubscriptionCleanup();
-      activeSubscriptionCleanup = null;
+    // Idempotent: if OS-level subscription is already active, do NOT tear down or reset authState
+    if (isInitializingOrActive && activeSubscriptionCleanup) {
+      return () => {};
     }
 
     if (!isConfigured) {
@@ -69,7 +70,10 @@ export const useChessAuthStore = create<ChessAuthState>((set, get) => ({
       return () => {};
     }
 
-    set({ authState: "authenticating" });
+    isInitializingOrActive = true;
+    if (!get().initialized) {
+      set({ authState: "authenticating" });
+    }
 
     activeSubscriptionCleanup = ChessAuthService.subscribe((data) => {
       set({
@@ -83,6 +87,7 @@ export const useChessAuthStore = create<ChessAuthState>((set, get) => ({
     });
 
     return () => {
+      isInitializingOrActive = false;
       if (activeSubscriptionCleanup) {
         activeSubscriptionCleanup();
         activeSubscriptionCleanup = null;

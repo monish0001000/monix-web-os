@@ -40,7 +40,7 @@ export default function PlayerDirectory({
   compact = false,
 }: PlayerDirectoryProps) {
   const { palette } = useChessTheme();
-  const { authState, error: authError, signIn } = useChessAuth();
+  const { authState, error: authError } = useChessAuth();
   const friendService = useMemo(() => getChessFriendService(), [authState]);
   const presenceService = useMemo(() => getChessPresenceService(), []);
 
@@ -263,31 +263,18 @@ export default function PlayerDirectory({
       {/* Directory List */}
       {authState !== "authenticated" ? (
         <div
-          className="py-8 px-4 text-center rounded-xl border text-xs space-y-3"
+          className="py-10 px-4 text-center rounded-xl border text-xs space-y-2"
           style={{ background: palette.surfaceAlt, borderColor: palette.surfaceBorder, color: palette.textMuted }}
         >
           <Users className="w-7 h-7 mx-auto opacity-50" />
           <div className="font-semibold" style={{ color: palette.textPrimary }}>
-            Sign in with Google to view registered players
+            Syncing player directory...
           </div>
-          <p className="max-w-md mx-auto">
-            Player profiles and online discovery require an active Google session.
-          </p>
           {authState === "error" && authError && (
             <p className="text-[11px] font-medium" style={{ color: palette.danger }}>
-              {authError.code === "auth/operation-not-allowed"
-                ? "Google Sign-In is disabled in Firebase Console (Authentication → Sign-in method → Google)."
-                : authError.message}
+              {authError.message}
             </p>
           )}
-          <button
-            onClick={signIn}
-            disabled={authState === "authenticating"}
-            className="px-4 py-2 rounded-xl text-white text-xs font-bold disabled:opacity-60"
-            style={{ background: palette.accent }}
-          >
-            {authState === "authenticating" ? "Signing in..." : "Sign in with Google"}
-          </button>
         </div>
       ) : isLoading ? (
         <div className="py-10 text-center text-xs" style={{ color: palette.textMuted }}>

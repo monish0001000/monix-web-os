@@ -637,13 +637,8 @@ export default function MonixChess({
   acceptedMatchRequest = null,
 }: MonixChessProps = {}) {
   const { themeMode: theme, setThemeMode: setTheme } = useChessTheme();
-  const { user, profile, authState, isConfigured: isFirebaseConfigured, initialize: initializeAuth } = useChessAuth();
+  const { user, profile, authState, isConfigured: isFirebaseConfigured } = useChessAuth();
   const [showProfileModal, setShowProfileModal] = useState(false);
-
-  useEffect(() => {
-    const unsub = initializeAuth();
-    return unsub;
-  }, [initializeAuth]);
 
   const guestUid = useMemo(() => getOrCreateGuestId(playerUid), [playerUid]);
   const activeIdentity: ChessUserIdentity = useMemo(() => {
@@ -1382,12 +1377,16 @@ export default function MonixChess({
 
     const pushHeartbeat = async () => {
       const t0 = performance.now();
-      await multiplayerService.sendHeartbeat(matchId, activeIdentity.id, role, {
-        latencyMs: myLatencyMs ?? undefined,
-      });
-      const rtt = Math.max(1, Math.round(performance.now() - t0));
-      setMyLatencyMs(rtt);
-      setMyLastHeartbeatAt(getServerNowMs());
+      try {
+        await multiplayerService.sendHeartbeat(matchId, activeIdentity.id, role, {
+          latencyMs: myLatencyMs ?? undefined,
+        });
+        const rtt = Math.max(1, Math.round(performance.now() - t0));
+        setMyLatencyMs(rtt);
+        setMyLastHeartbeatAt(getServerNowMs());
+      } catch (err) {
+        console.warn("[MonixChess] Heartbeat failed:", err);
+      }
     };
 
     void pushHeartbeat();
