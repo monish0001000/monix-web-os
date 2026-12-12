@@ -482,7 +482,7 @@ export default function ChessHomeDashboard({
               ) : (
                 <div className="space-y-2.5">
                   <p className="text-xs" style={{ color: palette.textMuted }}>
-                    Sign in with Google to save your EPA points, match history, and challenge friends across devices.
+                    Syncing your centralized MONIX WEBOS profile (EPA points, ratings, and match history)...
                   </p>
                   {authState === "error" && authError && (
                     <div
@@ -493,24 +493,10 @@ export default function ChessHomeDashboard({
                         color: palette.danger,
                       }}
                     >
-                      <span className="font-bold">Auth Error ({authError.code || "auth-error"}): </span>
-                      {authError.code === "auth/operation-not-allowed"
-                        ? "Google Sign-In is not enabled in Firebase Console (Authentication → Sign-in method → Google)."
-                        : authError.message}
+                      <span className="font-bold">Session Error ({authError.code || "auth-error"}): </span>
+                      {authError.message}
                     </div>
                   )}
-                  <button
-                    onClick={signIn}
-                    disabled={authState === "authenticating"}
-                    className="w-full py-2 rounded-xl text-white text-xs font-bold disabled:opacity-60"
-                    style={{ background: palette.accent }}
-                  >
-                    {authState === "authenticating"
-                      ? "Signing in..."
-                      : authState === "error"
-                        ? "Retry Google Sign-In"
-                        : "Sign in with Google"}
-                  </button>
                 </div>
               )}
             </div>

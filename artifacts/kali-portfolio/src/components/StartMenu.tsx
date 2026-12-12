@@ -1,9 +1,10 @@
 import { useState, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  Lock, Power, Search, X, Shield, User,
+  Lock, LogOut, Power, Search, X, Shield, User,
 } from "lucide-react";
 import { useOSStore } from "@/lib/store";
+import { useChessAuthStore } from "@/lib/chess/auth/useChessAuth";
 import CyberAppIcon, { getCyberAppTheme } from "./CyberAppIcon";
 import { playClickSound } from "@/utils/SoundEngine";
 import homeLauncherLogo from "@/assets/home-launcher.png";
@@ -442,6 +443,30 @@ export default function StartMenu({ open, onClose, onOpenWindow }: StartMenuProp
                   }}
                 >
                   <Lock size={14} />
+                </button>
+
+                <button
+                  onClick={() => {
+                    playClickSound();
+                    onClose();
+                    void useChessAuthStore.getState().signOut();
+                  }}
+                  title="Sign Out Globally"
+                  style={{
+                    width: 32,
+                    height: 32,
+                    borderRadius: 7,
+                    background: "rgba(251, 146, 60, 0.1)",
+                    border: "1px solid rgba(251, 146, 60, 0.3)",
+                    color: "#fb923c",
+                    cursor: "pointer",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    transition: "all 0.15s ease",
+                  }}
+                >
+                  <LogOut size={14} />
                 </button>
 
                 <button

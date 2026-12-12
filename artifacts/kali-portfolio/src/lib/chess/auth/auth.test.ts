@@ -23,7 +23,12 @@ import {
   validateUsernameFormat,
 } from "./usernameService";
 import { PlayerProfileService } from "./playerProfileService";
-import { mapFirebaseAuthError } from "./chessAuthService";
+import {
+  COUNTRY_CODES,
+  formatE164Phone,
+  mapFirebaseAuthError,
+} from "./chessAuthService";
+import { useChessAuthStore } from "./useChessAuth";
 import { getFirebaseConfigDiagnostics } from "../firebase";
 import { InMemoryFriendService } from "../friendService";
 import { InMemoryRealtimePresenceEngine } from "../realtimePresence";
@@ -397,5 +402,46 @@ describe("MONIX Chess Authentication & Player Identity", () => {
     // Duplicate request prevention
     await expect(friendSvc.sendFriendRequest("u1", "u4")).rejects.toThrow("already friends");
     await expect(friendSvc.sendFriendRequest("u1", "u3")).rejects.toThrow("pending friend request");
+  });
+
+  it("11. validates E.164 phone formatting (+91 default) and Phone OTP / linking error codes", () => {
+    expect(COUNTRY_CODES[0].dial).toBe("+91");
+    expect(formatE164Phone("+91", "98765 43210")).toBe("+919876543210");
+    expect(formatE164Phone("+91", "09876543210")).toBe("+919876543210");
+    expect(formatE164Phone("+1", "4155552671")).toBe("+14155552671");
+    expect(formatE164Phone("+91", "123")).toBeNull();
+
+    expect(mapFirebaseAuthError({ code: "auth/invalid-verification-code" }).message).toContain("Invalid OTP");
+    expect(mapFirebaseAuthError({ code: "auth/code-expired" }).message).toContain("expired");
+    expect(mapFirebaseAuthError({ code: "auth/credential-already-in-use" }).message).toContain(
+      "already linked to another MONIX account"
+    );
+    expect(mapFirebaseAuthError({ code: "auth/billing-not-enabled" }).message).toContain("Blaze billing");
+    expect(mapFirebaseAuthError({ code: "auth/requires-recent-login" }).message).toContain("re-authenticate");
+  });
+
+  it("12. enforces centralized phone-verified gate in auth store (unverified user cannot enter desktop)", async () => {
+    const unverifiedGoogleOnly = mockFirebaseUser({
+      uid: "google_uid_only_1",
+      displayName: "Unverified Google",
+      email: "unverified@monix.dev",
+      phoneNumber: null,
+    });
+
+    await useChessAuthStore.getState().setFallbackUserForDev(unverifiedGoogleOnly);
+    expect(useChessAuthStore.getState().isPhoneVerified).toBe(false);
+    expect(useChessAuthStore.getState().phoneNumber).toBeNull();
+
+    const verifiedUser = mockFirebaseUser({
+      uid: "google_uid_only_1",
+      displayName: "Verified Operative",
+      email: "verified@monix.dev",
+      phoneNumber: "+919876543210",
+    });
+
+    await useChessAuthStore.getState().setFallbackUserForDev(verifiedUser);
+    expect(useChessAuthStore.getState().isPhoneVerified).toBe(true);
+    expect(useChessAuthStore.getState().phoneNumber).toBe("+919876543210");
+    expect(useChessAuthStore.getState().user?.uid).toBe("google_uid_only_1");
   });
 });

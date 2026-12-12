@@ -125,7 +125,12 @@ export interface UsernameReservation {
   createdAt: number;
 }
 
-export type AuthState = "unauthenticated" | "authenticating" | "authenticated" | "error";
+export type AuthState =
+  | "unauthenticated"
+  | "authenticating"
+  | "phone_verification_required"
+  | "authenticated"
+  | "error";
 
 export interface AuthErrorInfo {
   code: string;

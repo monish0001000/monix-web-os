@@ -3,9 +3,10 @@ import { motion, AnimatePresence } from "framer-motion";
 import { format } from "date-fns";
 import {
   Volume2, VolumeX, Bell, BatteryCharging, Battery,
-  Wifi, WifiOff, Power, Mic, MicOff,
+  Wifi, WifiOff, Power, Mic, MicOff, Lock, LogOut,
 } from "lucide-react";
 import { useOSStore } from "@/lib/store";
+import { useChessAuthStore } from "@/lib/chess/auth/useChessAuth";
 import StartMenu from "./StartMenu";
 import CyberAppIcon, { getCyberAppTheme } from "./CyberAppIcon";
 import { playClickSound, playCyberPulseSound } from "@/utils/SoundEngine";
@@ -82,7 +83,7 @@ function FpsCounter() {
   );
 }
 
-type TrayPopover = "battery" | "network" | "sound" | "notifications" | null;
+type TrayPopover = "battery" | "network" | "sound" | "notifications" | "power" | null;
 
 export default function TopPanel({ openWindows: _openWindows = [], onOpenWindow, onTaskbarClick, activeWindowId }: TopPanelProps) {
   const [time, setTime] = useState(new Date());
@@ -861,14 +862,74 @@ export default function TopPanel({ openWindows: _openWindows = [], onOpenWindow,
 
           <div style={{ width: 1, height: 22, background: "rgba(255,255,255,0.1)" }} />
 
-          {/* Lock / Power */}
+          {/* Lock / Sign Out / Power Menu */}
           <div
             className={btnClass}
-            style={{ paddingLeft: 8, paddingRight: 10 }}
-            title="Lock Screen"
-            onClick={() => { setShowStartMenu(false); setLocked(true); }}
+            style={{
+              position: "relative",
+              paddingLeft: 8,
+              paddingRight: 10,
+              background: trayPopover === "power" ? "rgba(255,255,255,0.12)" : undefined,
+            }}
+            title="Session & Power"
+            onClick={() => toggleTray("power")}
           >
-            <Power size={15} color="rgba(255,255,255,0.7)" />
+            <Power size={15} color="rgba(255,255,255,0.75)" />
+            {trayPopover === "power" && (
+              <div style={{ ...popoverBase, right: 0, minWidth: 185 }} onClick={(e) => e.stopPropagation()}>
+                <div style={{ fontWeight: 600, marginBottom: 8, fontSize: 12, color: "rgba(255,255,255,0.85)" }}>
+                  Session Controls
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTrayPopover(null);
+                    setShowStartMenu(false);
+                    setLocked(true);
+                  }}
+                  style={{
+                    width: "100%",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    padding: "7px 8px",
+                    borderRadius: 6,
+                    fontSize: 12,
+                    color: "#e2e8f0",
+                    background: "transparent",
+                    border: "none",
+                    cursor: "pointer",
+                    textAlign: "left",
+                  }}
+                >
+                  <Lock size={13} /> Lock Workstation
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTrayPopover(null);
+                    setShowStartMenu(false);
+                    void useChessAuthStore.getState().signOut();
+                  }}
+                  style={{
+                    width: "100%",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    padding: "7px 8px",
+                    borderRadius: 6,
+                    fontSize: 12,
+                    color: "#f87171",
+                    background: "transparent",
+                    border: "none",
+                    cursor: "pointer",
+                    textAlign: "left",
+                  }}
+                >
+                  <LogOut size={13} /> Sign Out Globally
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </div>

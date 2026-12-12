@@ -9,6 +9,7 @@ import Desktop from "./components/Desktop";
 import NetworkHandler from "./components/NetworkHandler";
 import { useOSStore } from "./lib/store";
 import { preCacheWakeAudio } from "./lib/AuraService";
+import { useChessAuth } from "./lib/chess/auth/useChessAuth";
 
 const queryClient = new QueryClient();
 
@@ -56,10 +57,37 @@ function AuraWakeGlow() {
 
 function AppInner() {
   const [phase, setPhase] = useState<Phase>("boot");
+  const [bootFinished, setBootFinished] = useState(false);
   const isLocked = useOSStore((s) => s.isLocked);
   const displayFilter = useDisplayFilter();
   const setLocked = useOSStore((s) => s.setLocked);
   const themeAccent = useOSStore((s) => s.themeAccent);
+
+  const { user, authState, initialized, initialize } = useChessAuth();
+  const isFullyVerified = Boolean(user && user.phoneNumber && authState === "authenticated");
+
+  useEffect(() => {
+    const unsub = initialize();
+    return unsub;
+  }, [initialize]);
+
+  // Auto-route once boot finishes & Firebase auth persistence finishes initializing
+  useEffect(() => {
+    if (!bootFinished || !initialized) return;
+    if (isFullyVerified) {
+      setPhase("desktop");
+    } else if (phase === "boot") {
+      setPhase("login");
+    }
+  }, [bootFinished, initialized, isFullyVerified, phase]);
+
+  // Enforce centralized session gate: logout/revocation immediately exits desktop
+  useEffect(() => {
+    if (phase === "desktop" && initialized && !isFullyVerified) {
+      setLocked(false);
+      setPhase("login");
+    }
+  }, [phase, initialized, isFullyVerified, setLocked]);
 
   useEffect(() => {
     document.documentElement.style.setProperty("--os-accent", themeAccent);
@@ -78,14 +106,22 @@ function AppInner() {
       <NetworkHandler />
       <AnimatePresence mode="wait">
         {phase === "boot" && (
-          <BootScreen key="boot" onComplete={() => setPhase("login")} />
+          <BootScreen
+            key="boot"
+            onComplete={() => {
+              setBootFinished(true);
+              if (initialized) {
+                setPhase(isFullyVerified ? "desktop" : "login");
+              }
+            }}
+          />
         )}
 
         {phase === "login" && (
           <LoginScreen key="login" onLogin={() => setPhase("desktop")} />
         )}
 
-        {phase === "desktop" && (
+        {phase === "desktop" && isFullyVerified && (
           <motion.div
             key="desktop"
             initial={{ opacity: 0 }}
