@@ -23,6 +23,7 @@ export interface PlayerPublicProfile {
   displayName: string;
   photoURL: string | null;
   rating: number;
+  epa?: number;
   rank?: string;
   title?: string | null;
   bio?: string;
@@ -64,6 +65,7 @@ export interface FriendWithPresence {
   displayName: string;
   photoURL: string | null;
   rating: number;
+  epa?: number;
   rank?: string;
   presence: UserPresenceSummary;
 }

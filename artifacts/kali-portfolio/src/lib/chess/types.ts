@@ -140,6 +140,14 @@ export interface ChessMatch {
   blackConnected?: boolean;
   whiteLastHeartbeat?: number;
   blackLastHeartbeat?: number;
+  whiteDisconnectedAt?: number | null;
+  blackDisconnectedAt?: number | null;
+  whiteLatencyMs?: number | null;
+  blackLatencyMs?: number | null;
+  whiteDownlinkMbps?: number | null;
+  blackDownlinkMbps?: number | null;
+  resignedBy?: string;
+  forfeitedBy?: string;
 }
 
 export interface ChessMoveRecord {
@@ -161,6 +169,8 @@ export type ChessTermination =
   | "stalemate"
   | "draw"
   | "resignation"
+  | "forfeit"
+  | "abandonment"
   | "timeout";
 
 export type ChessGameResult = "1-0" | "0-1" | "1/2-1/2";
@@ -222,6 +232,7 @@ export interface ChessPlayerProfile {
   draws: number;
   winRate: number;
   points?: number;
+  epa?: number;
   currentStreak?: number;
   bestStreak?: number;
   whiteStats: ChessPlayerStats;

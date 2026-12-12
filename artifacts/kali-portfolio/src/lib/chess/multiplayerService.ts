@@ -41,7 +41,8 @@ export type MultiplayerErrorCode =
   | "STALE_SEQUENCE_CONFLICT"
   | "ILLEGAL_MOVE"
   | "PLAYER_TIMEOUT"
-  | "DRAW_OFFER_INVALID";
+  | "DRAW_OFFER_INVALID"
+  | "GRACE_PERIOD_ACTIVE";
 
 export class MultiplayerError extends Error {
   constructor(public readonly code: MultiplayerErrorCode, message: string) {
@@ -390,7 +391,7 @@ export class ChessMultiplayerService {
         throw new MultiplayerError("MATCH_NOT_FOUND", `Match "${matchId}" not found.`);
       }
 
-      if (match.status !== "IN_PROGRESS" && match.status !== "READY") {
+      if (match.status !== "IN_PROGRESS" && match.status !== "READY" && match.status !== "WAITING_FOR_PLAYERS") {
         throw new MultiplayerError(
           "MATCH_NOT_IN_PROGRESS",
           `Cannot resign: match is currently ${match.status}.`
@@ -411,6 +412,113 @@ export class ChessMultiplayerService {
         status: "COMPLETED",
         winner,
         endReason: "resignation",
+        resignedBy: playerId,
+        drawOffer: null,
+        completedAt: now,
+      };
+
+      await tx.setMatch(updatedMatch);
+      return updatedMatch;
+    });
+
+    void this.archiveCompletedMatch(completed);
+    return completed;
+  }
+
+  /**
+   * Explicit walkout / leave match or abandonment forfeit.
+   * Immediately closes the match and awards the win to the opponent.
+   */
+  async forfeitMatch(
+    matchId: string,
+    playerId: string,
+    reason: "forfeit" | "abandonment" = "forfeit"
+  ): Promise<ChessMatch> {
+    const completed = await this.storage.runTransaction(async (tx) => {
+      const match = await tx.getMatch(matchId);
+      if (!match) {
+        throw new MultiplayerError("MATCH_NOT_FOUND", `Match "${matchId}" not found.`);
+      }
+      if (match.status === "COMPLETED" || match.status === "ABORTED") {
+        return match;
+      }
+
+      const isWhite = match.whitePlayer.id === playerId;
+      const isBlack = match.blackPlayer.id === playerId;
+      if (!isWhite && !isBlack) {
+        throw new MultiplayerError("NOT_A_PARTICIPANT", "You are not a participant in this match.");
+      }
+
+      const winner: PlayerColor = isWhite ? "b" : "w";
+      const now = Date.now();
+
+      const updatedMatch: ChessMatch = {
+        ...match,
+        status: "COMPLETED",
+        winner,
+        endReason: reason,
+        forfeitedBy: playerId,
+        drawOffer: null,
+        completedAt: now,
+      };
+
+      await tx.setMatch(updatedMatch);
+      return updatedMatch;
+    });
+
+    if (completed.status === "COMPLETED") {
+      void this.archiveCompletedMatch(completed);
+    }
+    return completed;
+  }
+
+  /**
+   * Claims an abandonment win after the opponent's disconnection grace period expires.
+   */
+  async claimDisconnectForfeit(
+    matchId: string,
+    claimantId: string,
+    gracePeriodMs = 60_000
+  ): Promise<ChessMatch> {
+    const completed = await this.storage.runTransaction(async (tx) => {
+      const match = await tx.getMatch(matchId);
+      if (!match || match.status !== "IN_PROGRESS") {
+        throw new MultiplayerError("MATCH_NOT_IN_PROGRESS", "Match is not active.");
+      }
+
+      const isWhite = match.whitePlayer.id === claimantId;
+      const isBlack = match.blackPlayer.id === claimantId;
+      if (!isWhite && !isBlack) {
+        throw new MultiplayerError("NOT_A_PARTICIPANT", "Not a participant in this match.");
+      }
+
+      const oppConnected = isWhite ? match.blackConnected : match.whiteConnected;
+      const oppLastHb = isWhite ? match.blackLastHeartbeat : match.whiteLastHeartbeat;
+      const oppDisconnectedAt = isWhite ? match.blackDisconnectedAt : match.whiteDisconnectedAt;
+      const now = Date.now();
+      const refTime = oppDisconnectedAt ?? oppLastHb;
+
+      if (oppConnected !== false && (!refTime || now - refTime < gracePeriodMs)) {
+        throw new MultiplayerError(
+          "GRACE_PERIOD_ACTIVE",
+          "Opponent reconnection grace period has not expired yet."
+        );
+      }
+      if (oppConnected === false && oppDisconnectedAt && now - oppDisconnectedAt < gracePeriodMs) {
+        throw new MultiplayerError(
+          "GRACE_PERIOD_ACTIVE",
+          "Opponent reconnection grace period has not expired yet."
+        );
+      }
+
+      const claimantColor: PlayerColor = isWhite ? "w" : "b";
+      const updatedMatch: ChessMatch = {
+        ...match,
+        status: "COMPLETED",
+        winner: claimantColor,
+        endReason: "abandonment",
+        forfeitedBy: isWhite ? match.blackPlayer.id : match.whitePlayer.id,
+        drawOffer: null,
         completedAt: now,
       };
 
@@ -436,6 +544,10 @@ export class ChessMultiplayerService {
       const isBlack = match.blackPlayer.id === playerId;
       if (!isWhite && !isBlack) {
         throw new MultiplayerError("NOT_A_PARTICIPANT", "Not a participant in this match.");
+      }
+
+      if (match.drawOffer) {
+        throw new MultiplayerError("DRAW_OFFER_INVALID", "A draw offer is already pending.");
       }
 
       const offeringColor: PlayerColor = isWhite ? "w" : "b";
@@ -555,24 +667,41 @@ export class ChessMultiplayerService {
   }
 
   /**
-   * Updates player connection heartbeat to detect disconnects.
+   * Updates player connection heartbeat & lightweight telemetry (latency / downlink)
+   * without writing per-second clock values.
    */
-  async sendHeartbeat(matchId: string, playerId: string, role?: PlayerColor): Promise<void> {
+  async sendHeartbeat(
+    matchId: string,
+    playerId: string,
+    role?: PlayerColor,
+    telemetry?: { latencyMs?: number | null; downlinkMbps?: number | null }
+  ): Promise<void> {
     try {
       const now = Date.now();
       if (this.storage.updateMatchFields && role) {
-        await this.storage.updateMatchFields(
-          matchId,
+        const patch: Partial<ChessMatch> =
           role === "w"
-            ? { whiteConnected: true, whiteLastHeartbeat: now }
-            : { blackConnected: true, blackLastHeartbeat: now }
-        );
+            ? {
+                whiteConnected: true,
+                whiteLastHeartbeat: now,
+                whiteDisconnectedAt: null,
+                ...(telemetry?.latencyMs !== undefined ? { whiteLatencyMs: telemetry.latencyMs } : {}),
+                ...(telemetry?.downlinkMbps !== undefined ? { whiteDownlinkMbps: telemetry.downlinkMbps } : {}),
+              }
+            : {
+                blackConnected: true,
+                blackLastHeartbeat: now,
+                blackDisconnectedAt: null,
+                ...(telemetry?.latencyMs !== undefined ? { blackLatencyMs: telemetry.latencyMs } : {}),
+                ...(telemetry?.downlinkMbps !== undefined ? { blackDownlinkMbps: telemetry.downlinkMbps } : {}),
+              };
+        await this.storage.updateMatchFields(matchId, patch);
         return;
       }
 
       await this.storage.runTransaction(async (tx) => {
         const match = await tx.getMatch(matchId);
-        if (!match) return;
+        if (!match || match.status === "COMPLETED" || match.status === "ABORTED") return;
 
         const isWhite = match.whitePlayer.id === playerId;
         const isBlack = match.blackPlayer.id === playerId;
@@ -581,16 +710,53 @@ export class ChessMultiplayerService {
           await tx.updateMatch(matchId, {
             whiteConnected: true,
             whiteLastHeartbeat: now,
+            whiteDisconnectedAt: null,
+            ...(telemetry?.latencyMs !== undefined ? { whiteLatencyMs: telemetry.latencyMs } : {}),
+            ...(telemetry?.downlinkMbps !== undefined ? { whiteDownlinkMbps: telemetry.downlinkMbps } : {}),
           });
         } else if (isBlack) {
           await tx.updateMatch(matchId, {
             blackConnected: true,
             blackLastHeartbeat: now,
+            blackDisconnectedAt: null,
+            ...(telemetry?.latencyMs !== undefined ? { blackLatencyMs: telemetry.latencyMs } : {}),
+            ...(telemetry?.downlinkMbps !== undefined ? { blackDownlinkMbps: telemetry.downlinkMbps } : {}),
           });
         }
       });
     } catch {
       // Non-critical background ping
+    }
+  }
+
+  /**
+   * Best-effort notification when a player hides/closes their browser tab during an active match.
+   */
+  async markDisconnected(matchId: string, playerId: string, role?: PlayerColor): Promise<void> {
+    try {
+      const now = Date.now();
+      if (this.storage.updateMatchFields && role) {
+        await this.storage.updateMatchFields(
+          matchId,
+          role === "w"
+            ? { whiteConnected: false, whiteDisconnectedAt: now }
+            : { blackConnected: false, blackDisconnectedAt: now }
+        );
+        return;
+      }
+      await this.storage.runTransaction(async (tx) => {
+        const match = await tx.getMatch(matchId);
+        if (!match || match.status === "COMPLETED" || match.status === "ABORTED") return;
+        const isWhite = match.whitePlayer.id === playerId;
+        const isBlack = match.blackPlayer.id === playerId;
+        if (isWhite) {
+          await tx.updateMatch(matchId, { whiteConnected: false, whiteDisconnectedAt: now });
+        } else if (isBlack) {
+          await tx.updateMatch(matchId, { blackConnected: false, blackDisconnectedAt: now });
+        }
+      });
+    } catch {
+      // Best effort on pagehide
     }
   }
 

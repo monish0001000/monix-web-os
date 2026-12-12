@@ -21,9 +21,12 @@ import {
   RatingProgressionPoint,
 } from "./types";
 import {
+  applyEpaDelta,
+  calculateEpaDelta,
   calculateEloUpdate,
   calculateMatchPoints,
   generateRatingLedgerEntries,
+  INITIAL_EPA,
   INITIAL_RATING,
   PROVISIONAL_THRESHOLD,
 } from "./elo";
@@ -93,6 +96,7 @@ export function calculatePlayerStatsFromMatches(
   draws: number;
   winRate: number;
   points: number;
+  epa: number;
   currentStreak: number;
   bestStreak: number;
   whiteStats: ChessPlayerStats;
@@ -102,6 +106,7 @@ export function calculatePlayerStatsFromMatches(
   let losses = 0;
   let draws = 0;
   let points = 0;
+  let epa = INITIAL_EPA;
   let currentStreak = 0;
   let bestStreak = 0;
 
@@ -130,6 +135,7 @@ export function calculatePlayerStatsFromMatches(
         newWinningStreak: 0,
         totalMovesCount: match.moves?.length ?? 0,
       });
+      epa = applyEpaDelta(epa, calculateEpaDelta("draw", match.moves?.length ?? 0));
     } else if (
       (match.result === "1-0" && isWhite) ||
       (match.result === "0-1" && isBlack)
@@ -143,10 +149,12 @@ export function calculatePlayerStatsFromMatches(
         newWinningStreak: currentStreak,
         totalMovesCount: match.moves?.length ?? 0,
       });
+      epa = applyEpaDelta(epa, calculateEpaDelta("win", match.moves?.length ?? 0));
     } else {
       losses++;
       statsObj.losses++;
       currentStreak = 0;
+      epa = applyEpaDelta(epa, calculateEpaDelta("loss", match.moves?.length ?? 0));
     }
   }
 
@@ -160,6 +168,7 @@ export function calculatePlayerStatsFromMatches(
     draws,
     winRate,
     points,
+    epa,
     currentStreak,
     bestStreak,
     whiteStats,
@@ -410,6 +419,7 @@ export class ChessMatchService {
               draws: updatedWhiteProfile.draws,
               winRate: updatedWhiteProfile.winRate,
               points: updatedWhiteProfile.points,
+              epa: updatedWhiteProfile.epa,
               currentStreak: updatedWhiteProfile.currentStreak,
               bestStreak: updatedWhiteProfile.bestStreak,
               whiteStats: updatedWhiteProfile.whiteStats,
@@ -432,6 +442,7 @@ export class ChessMatchService {
               draws: updatedBlackProfile.draws,
               winRate: updatedBlackProfile.winRate,
               points: updatedBlackProfile.points,
+              epa: updatedBlackProfile.epa,
               currentStreak: updatedBlackProfile.currentStreak,
               bestStreak: updatedBlackProfile.bestStreak,
               whiteStats: updatedBlackProfile.whiteStats,

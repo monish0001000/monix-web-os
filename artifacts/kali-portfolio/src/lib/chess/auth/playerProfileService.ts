@@ -240,7 +240,7 @@ export class PlayerProfileService {
         }
       );
 
-      const initialElo = 0;
+      const initialElo = 1200;
       const newProfile: ChessPlayerProfile = {
         uid,
         username: chosenUsername,
@@ -253,6 +253,7 @@ export class PlayerProfileService {
         title: "OPERATIVE",
         rank: computePlayerRank(initialElo).rank,
         points: initialElo,
+        epa: 0,
         rating: initialElo,
         createdAt: now,
         updatedAt: now,
@@ -335,7 +336,7 @@ export class PlayerProfileService {
       async (c) => Boolean(reservedLocal[c.toLowerCase()])
     );
 
-    const initialElo = 0;
+    const initialElo = 1200;
     const newProfile: ChessPlayerProfile = {
       uid,
       username: chosenUsername,
@@ -348,6 +349,7 @@ export class PlayerProfileService {
       title: "OPERATIVE",
       rank: computePlayerRank(initialElo).rank,
       points: initialElo,
+      epa: 0,
       rating: initialElo,
       createdAt: now,
       updatedAt: now,

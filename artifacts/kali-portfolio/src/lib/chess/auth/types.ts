@@ -72,6 +72,7 @@ export interface ChessPlayerProfile {
   title?: PlayerTitle;
   rank?: string;
   points?: number;
+  epa?: number;
   rating?: number;
   createdAt: number;
   updatedAt: number;
@@ -173,7 +174,7 @@ export const USERNAME_POLICY = {
   ]),
 };
 
-export function createDefaultCategoryStats(initialRating = 0): RatingCategoryStats {
+export function createDefaultCategoryStats(initialRating = 1200): RatingCategoryStats {
   return {
     rating: initialRating,
     rd: 350,
@@ -191,10 +192,10 @@ export function createDefaultPlayerStats(uid: string): PlayerStatistics {
   const now = Date.now();
   return {
     uid,
-    bullet: createDefaultCategoryStats(0),
-    blitz: createDefaultCategoryStats(0),
-    rapid: createDefaultCategoryStats(0),
-    daily: createDefaultCategoryStats(0),
+    bullet: createDefaultCategoryStats(1200),
+    blitz: createDefaultCategoryStats(1200),
+    rapid: createDefaultCategoryStats(1200),
+    daily: createDefaultCategoryStats(1200),
     pve: {
       gamesPlayed: 0,
       wins: 0,

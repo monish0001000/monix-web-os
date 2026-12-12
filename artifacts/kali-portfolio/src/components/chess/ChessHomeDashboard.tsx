@@ -145,7 +145,8 @@ export default function ChessHomeDashboard({
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  const rating = profile?.ratings?.rapid ?? matchProfile?.rating ?? 0;
+  const rating = profile?.ratings?.rapid ?? matchProfile?.rating ?? 1200;
+  const epaPoints = profile?.epa ?? matchProfile?.epa ?? 0;
   const rankInfo = computePlayerRank(rating);
   const overallStats = profile?.stats?.overall;
   const gamesPlayed = overallStats?.totalGames ?? matchProfile?.gamesPlayed ?? 0;
@@ -337,7 +338,7 @@ export default function ChessHomeDashboard({
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {[
-                  { label: "EPA Points", value: rating, sub: "Rapid EPA" },
+                  { label: "EPA Points", value: epaPoints, sub: `${rating} Elo` },
                   { label: "Win Rate", value: `${winRate}%`, sub: `${wins}W / ${losses}L / ${draws}D` },
                   { label: "Games", value: gamesPlayed, sub: "Completed" },
                   { label: "Win Streak", value: currentStreak, sub: `Best: ${bestStreak}` },
@@ -474,7 +475,7 @@ export default function ChessHomeDashboard({
                       @{profile.username}
                     </div>
                     <div className="text-xs font-bold mt-0.5" style={{ color: palette.accentText }}>
-                      {rating} EPA • {rankInfo.rank}
+                      {epaPoints} EPA • {rating} Elo • {rankInfo.rank}
                     </div>
                   </div>
                 </div>

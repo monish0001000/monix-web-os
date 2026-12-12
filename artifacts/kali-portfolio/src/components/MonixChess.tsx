@@ -47,6 +47,7 @@ import IncomingInvitationCard from "./chess/IncomingInvitationCard";
 import MatchReadyOverlay from "./chess/MatchReadyOverlay";
 import TimeControlSelector from "./chess/TimeControlSelector";
 import MatchChatPanel from "./chess/MatchChatPanel";
+import ConnectionStatusBar, { getBrowserDownlinkMbps } from "./chess/ConnectionStatusBar";
 import { useChessTheme } from "./chess/chessTheme";
 import {
   getChessChallengeService,
@@ -391,7 +392,9 @@ interface GameState {
   playerColor: PlayerColor;
   diffIdx: number;
   winner: string | null;
-  endReason: "checkmate" | "stalemate" | "draw" | "resign" | "timeout" | null;
+  endReason: "checkmate" | "stalemate" | "draw" | "resign" | "forfeit" | "abandonment" | "timeout" | null;
+  resignedBy?: string;
+  forfeitedBy?: string;
 }
 
 // ─── Tooltip wrapper ──────────────────────────────────────────────────────────
@@ -719,6 +722,12 @@ export default function MonixChess({
   const [isSearchingQueue, setIsSearchingQueue] = useState(false);
   const [activeMatchId, setActiveMatchId] = useState<string | null>(null);
   const [activeMatch, setActiveMatch] = useState<ChessMatch | null>(null);
+  const [confirmAction, setConfirmAction] = useState<"resign" | "leave" | "draw" | null>(null);
+  const [matchNotice, setMatchNotice] = useState<string | null>(null);
+  const [myLatencyMs, setMyLatencyMs] = useState<number | null>(null);
+  const [myDownlinkMbps, setMyDownlinkMbps] = useState<number | null>(() => getBrowserDownlinkMbps());
+  const prevOppConnectedRef = useRef<boolean | null>(null);
+  const prevDrawOfferRef = useRef<PlayerColor | null>(null);
   const [showReadyOverlay, setShowReadyOverlay] = useState(false);
   const [isSubmittingMove, setIsSubmittingMove] = useState(false);
   const [onlineError, setOnlineError] = useState<string | null>(null);
@@ -1151,7 +1160,12 @@ export default function MonixChess({
             ? "timeout"
             : match.endReason === "resignation" || match.endReason === "resign"
             ? "resign"
+            : match.endReason === "forfeit"
+            ? "forfeit"
+            : match.endReason === "abandonment"
+            ? "abandonment"
             : "draw";
+        setConfirmAction(null);
         setGameState((gs) => ({
           ...gs,
           mode: "online",
@@ -1159,6 +1173,8 @@ export default function MonixChess({
           phase: gs.phase === "review" ? "review" : "over",
           winner: winnerStr,
           endReason: reason,
+          resignedBy: match.resignedBy,
+          forfeitedBy: match.forfeitedBy,
         }));
       }
     });
@@ -1213,17 +1229,92 @@ export default function MonixChess({
     };
   }, [isSearchingQueue, activeIdentity.id, matchmakingService, multiplayerService]);
 
-  // ── Throttled Heartbeat for Online Match (every 20s, never per UI tick) ─────
+  // ── Throttled Heartbeat + Latency Telemetry + Pagehide Disconnect (every 15s) ─
   useEffect(() => {
     if (gameState.mode !== "online" || gameState.phase !== "playing" || !activeMatch) return;
     const role: PlayerColor = activeMatch.whitePlayer.id === activeIdentity.id ? "w" : "b";
-    void multiplayerService.sendHeartbeat(activeMatch.id, activeIdentity.id, role);
+    const matchId = activeMatch.id;
+
+    const pushHeartbeat = async () => {
+      const t0 = performance.now();
+      const dl = getBrowserDownlinkMbps();
+      setMyDownlinkMbps(dl);
+      await multiplayerService.sendHeartbeat(matchId, activeIdentity.id, role, {
+        latencyMs: myLatencyMs ?? undefined,
+        downlinkMbps: dl,
+      });
+      const rtt = Math.max(1, Math.round(performance.now() - t0));
+      setMyLatencyMs(rtt);
+    };
+
+    void pushHeartbeat();
     const interval = setInterval(() => {
-      void multiplayerService.sendHeartbeat(activeMatch.id, activeIdentity.id, role);
+      void pushHeartbeat();
       setHeartbeatTick((t) => t + 1);
-    }, 20_000);
-    return () => clearInterval(interval);
+    }, 15_000);
+
+    const handlePageHide = () => {
+      void multiplayerService.markDisconnected(matchId, activeIdentity.id, role);
+    };
+    window.addEventListener("pagehide", handlePageHide);
+    window.addEventListener("beforeunload", handlePageHide);
+
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("pagehide", handlePageHide);
+      window.removeEventListener("beforeunload", handlePageHide);
+    };
   }, [gameState.mode, gameState.phase, activeMatch?.id, activeIdentity.id, multiplayerService]);
+
+  // ── Live Connection & Draw Event Notifications + 60s Disconnection Grace ─
+  useEffect(() => {
+    if (gameState.mode !== "online" || gameState.phase !== "playing" || !activeMatch) {
+      prevOppConnectedRef.current = null;
+      prevDrawOfferRef.current = null;
+      return;
+    }
+
+    const isWhite = activeMatch.whitePlayer.id === activeIdentity.id;
+    const myColor: PlayerColor = isWhite ? "w" : "b";
+    const oppName = isWhite ? activeMatch.blackPlayer.name : activeMatch.whitePlayer.name;
+    const oppConnected = isWhite ? activeMatch.blackConnected : activeMatch.whiteConnected;
+    const oppLastHb = isWhite ? activeMatch.blackLastHeartbeat : activeMatch.whiteLastHeartbeat;
+    const oppDisconnAt = isWhite ? activeMatch.blackDisconnectedAt : activeMatch.whiteDisconnectedAt;
+
+    const isDisconnectedNow =
+      oppConnected === false ||
+      (typeof oppLastHb === "number" && Date.now() - oppLastHb > 30_000);
+
+    if (prevOppConnectedRef.current === null) {
+      prevOppConnectedRef.current = !isDisconnectedNow;
+      if (!isDisconnectedNow) {
+        setMatchNotice(`${oppName} connected`);
+        setTimeout(() => setMatchNotice(null), 3000);
+      }
+    } else if (prevOppConnectedRef.current && isDisconnectedNow) {
+      prevOppConnectedRef.current = false;
+      setMatchNotice(`${oppName} disconnected — 60s grace period active`);
+    } else if (!prevOppConnectedRef.current && !isDisconnectedNow) {
+      prevOppConnectedRef.current = true;
+      setMatchNotice(`${oppName} reconnected`);
+      setTimeout(() => setMatchNotice(null), 3500);
+    }
+
+    // Draw offer / decline notifications
+    if (prevDrawOfferRef.current && !activeMatch.drawOffer && activeMatch.status === "IN_PROGRESS") {
+      if (prevDrawOfferRef.current === myColor) {
+        setMatchNotice(`${oppName} declined your draw offer`);
+        setTimeout(() => setMatchNotice(null), 3500);
+      }
+    }
+    prevDrawOfferRef.current = activeMatch.drawOffer ?? null;
+
+    // Auto-claim abandonment forfeit if 60s grace period expires
+    const refTime = oppDisconnAt ?? oppLastHb;
+    if (isDisconnectedNow && refTime && Date.now() - refTime >= 60_000) {
+      void multiplayerService.claimDisconnectForfeit(activeMatch.id, activeIdentity.id, 60_000).catch(() => {});
+    }
+  }, [gameState.mode, gameState.phase, activeMatch, activeIdentity.id, multiplayerService, heartbeatTick]);
 
   const checkGameOver = useCallback(() => {
     if (gameState.mode === "online") return;
@@ -1604,7 +1695,8 @@ export default function MonixChess({
     });
   }, [chess, diff.depth, isPlayerTurn, isAiThinking, gameState.mode]);
 
-  const handleResign = useCallback(() => {
+  const executeConfirmedResign = useCallback(() => {
+    setConfirmAction(null);
     if (gameState.mode === "online" && activeMatch) {
       void multiplayerService.resignMatch(activeMatch.id, activeIdentity.id).catch((err) => {
         setOnlineError(err instanceof Error ? err.message : "Failed to resign.");
@@ -1617,12 +1709,22 @@ export default function MonixChess({
     recordMatch("resignation", w);
   }, [gameState.mode, activeMatch, multiplayerService, activeIdentity.id, chess, buildReviewSnaps, recordMatch]);
 
-  const handleOfferDraw = useCallback(() => {
+  const handleResign = useCallback(() => {
+    setConfirmAction("resign");
+  }, []);
+
+  const executeConfirmedDrawOffer = useCallback(() => {
+    setConfirmAction(null);
     if (gameState.mode !== "online" || !activeMatch) return;
     void multiplayerService.offerDraw(activeMatch.id, activeIdentity.id).catch((err) => {
       setOnlineError(err instanceof Error ? err.message : "Failed to offer draw.");
     });
   }, [gameState.mode, activeMatch, multiplayerService, activeIdentity.id]);
+
+  const handleOfferDraw = useCallback(() => {
+    if (gameState.mode !== "online" || !activeMatch) return;
+    setConfirmAction("draw");
+  }, [gameState.mode, activeMatch]);
 
   const handleRespondDraw = useCallback((accept: boolean) => {
     if (gameState.mode !== "online" || !activeMatch) return;
@@ -1744,7 +1846,15 @@ export default function MonixChess({
     }));
   }, [chess, syncBoard, multiplayerService]);
 
-  const handleQuit = useCallback(() => {
+  const executeConfirmedLeaveMatch = useCallback(async () => {
+    setConfirmAction(null);
+    if (gameState.mode === "online" && activeMatch && activeMatch.status !== "COMPLETED") {
+      try {
+        await multiplayerService.forfeitMatch(activeMatch.id, activeIdentity.id, "forfeit");
+      } catch {
+        // Proceed with cleanup even if already terminated
+      }
+    }
     isMatchRecordedRef.current = false; matchStartTimeRef.current = Date.now();
     multiplayerService.setActiveMatchId(null);
     setActiveMatchId(null);
@@ -1754,7 +1864,15 @@ export default function MonixChess({
     setSelected(null); setLegalMoves([]); setHint(null); setLastMove(null);
     setReviewSnaps([]); setReviewIdx(-1); setTimers({ w: 600, b: 600 });
     setGameState({ phase: "setup", mode: "pve", playerColor: "w", diffIdx: 0, winner: null, endReason: null });
-  }, [chess, syncBoard, multiplayerService]);
+  }, [gameState.mode, activeMatch, activeIdentity.id, chess, syncBoard, multiplayerService]);
+
+  const handleQuit = useCallback(() => {
+    if (gameState.mode === "online" && gameState.phase === "playing" && activeMatch && activeMatch.status !== "COMPLETED") {
+      setConfirmAction("leave");
+      return;
+    }
+    void executeConfirmedLeaveMatch();
+  }, [gameState.mode, gameState.phase, activeMatch, executeConfirmedLeaveMatch]);
 
   // ── Challenge & Matchmaking Handlers ───────────────────────────────────────
   const handleSendChallenge = useCallback(async (friend: FriendPresence, tc: TimeControl) => {
@@ -2188,7 +2306,56 @@ export default function MonixChess({
             )}
           </div>
         </div>
-        {renderSocialOverlays()}
+        {/* ── Confirmation Dialog (Resign / Leave / Draw Offer) ── */}
+      {confirmAction && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4">
+          <div
+            className="w-full max-w-xs rounded-2xl p-5 border shadow-2xl space-y-4 text-center"
+            style={{ background: th.surface, borderColor: th.surfaceBorder, color: th.textPrimary }}
+          >
+            <div className="text-base font-bold">
+              {confirmAction === "resign"
+                ? "Resign Match?"
+                : confirmAction === "leave"
+                  ? "Leave Active Match?"
+                  : "Offer Draw?"}
+            </div>
+            <p className="text-xs leading-relaxed" style={{ color: th.textMuted }}>
+              {confirmAction === "resign"
+                ? "Resigning will immediately end the match and award the win to your opponent."
+                : confirmAction === "leave"
+                  ? "Leaving an active match counts as a forfeit and awards the win to your opponent."
+                  : "Send a draw offer to your opponent? Both players receive +0.5 EPA if accepted."}
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setConfirmAction(null)}
+                className="flex-1 py-2 rounded-xl border text-xs font-semibold"
+                style={{ borderColor: th.ctrlBorder, color: th.ctrlText }}
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => {
+                  if (confirmAction === "resign") executeConfirmedResign();
+                  else if (confirmAction === "leave") void executeConfirmedLeaveMatch();
+                  else executeConfirmedDrawOffer();
+                }}
+                className="flex-1 py-2 rounded-xl text-xs font-bold text-white"
+                style={{ background: confirmAction === "draw" ? th.accent : "#dc2626" }}
+              >
+                {confirmAction === "resign"
+                  ? "Confirm Resign"
+                  : confirmAction === "leave"
+                    ? "Leave & Forfeit"
+                    : "Send Offer"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {renderSocialOverlays()}
       </div>
     );
   }
@@ -2365,9 +2532,57 @@ export default function MonixChess({
         </div>
       </header>
 
-      {/* Online error / Draw offer / Reconnecting banners */}
-      {(onlineError || isOpponentStale || incomingDrawOffer) && (
+      {/* Real-time Connection Telemetry Strip (Active Online Matches) */}
+      {isOnline && activeMatch && (() => {
+        const isWhite = activeMatch.whitePlayer.id === activeIdentity.id;
+        const myName = isWhite ? activeMatch.whitePlayer.name : activeMatch.blackPlayer.name;
+        const oppName = isWhite ? activeMatch.blackPlayer.name : activeMatch.whitePlayer.name;
+        const oppLat = isWhite ? activeMatch.blackLatencyMs ?? null : activeMatch.whiteLatencyMs ?? null;
+        const oppDl = isWhite ? activeMatch.blackDownlinkMbps ?? null : activeMatch.whiteDownlinkMbps ?? null;
+        const oppConnected = isWhite ? activeMatch.blackConnected : activeMatch.whiteConnected;
+        const oppDisconnAt = isWhite ? activeMatch.blackDisconnectedAt : activeMatch.whiteDisconnectedAt;
+        const oppLastHb = isWhite ? activeMatch.blackLastHeartbeat : activeMatch.whiteLastHeartbeat;
+        const refDisconn = oppDisconnAt ?? oppLastHb;
+        const graceRem = refDisconn ? Math.max(0, Math.ceil((60_000 - (Date.now() - refDisconn)) / 1000)) : null;
+
+        const oppState =
+          oppConnected === false
+            ? "Disconnected"
+            : isOpponentStale
+            ? "Reconnecting"
+            : "Online";
+
+        return (
+          <ConnectionStatusBar
+            me={{
+              name: myName,
+              connection: "Online",
+              latencyMs: myLatencyMs,
+              downlinkMbps: myDownlinkMbps,
+            }}
+            opponent={{
+              name: oppName,
+              connection: oppState,
+              latencyMs: oppLat,
+              downlinkMbps: oppDl,
+              graceRemainingSec: oppState !== "Online" ? graceRem : null,
+            }}
+            surfaceBg={th.surface}
+            borderColor={th.surfaceBorder}
+            textPrimary={th.textPrimary}
+            textMuted={th.textMuted}
+          />
+        );
+      })()}
+
+      {/* Online error / Event Notice / Draw offer / Reconnecting banners */}
+      {(onlineError || matchNotice || isOpponentStale || incomingDrawOffer) && (
         <div className="relative z-10 px-4 pt-2 flex flex-wrap items-center justify-center gap-2">
+          {matchNotice && !onlineError && (
+            <div className="px-3 py-1.5 rounded-lg border text-[11px] font-medium flex items-center gap-1.5" style={{ background: th.accentBg, borderColor: th.accentBorder, color: th.accentText }}>
+              <span>{matchNotice}</span>
+            </div>
+          )}
           {onlineError && (
             <div className="px-3 py-1.5 rounded-sm border border-red-500/50 bg-red-950/60 text-red-300 text-[11px] font-mono flex items-center gap-1.5">
               <ShieldAlert className="w-3.5 h-3.5" /> {onlineError}
@@ -2757,10 +2972,27 @@ export default function MonixChess({
             : gameState.endReason === "stalemate"
               ? "By Stalemate"
               : gameState.endReason === "resign"
-                ? "By Resignation"
-                : gameState.endReason === "timeout"
-                  ? "On Time"
-                  : "Agreement / Insufficient Material";
+                ? gameState.mode === "online" && gameState.resignedBy
+                  ? gameState.resignedBy === activeIdentity.id
+                    ? "You resigned"
+                    : `${activeMatch ? (activeMatch.whitePlayer.id === gameState.resignedBy ? activeMatch.whitePlayer.name : activeMatch.blackPlayer.name) : "Opponent"} resigned`
+                  : "By Resignation"
+                : gameState.endReason === "forfeit" || gameState.endReason === "abandonment"
+                  ? gameState.forfeitedBy === activeIdentity.id
+                    ? "Match left (Forfeit)"
+                    : "Opponent left the match (Forfeit)"
+                  : gameState.endReason === "timeout"
+                    ? "On Time"
+                    : "Draw by Agreement";
+
+        const epaDeltaBadge =
+          gameState.mode === "online" || gameState.mode === "pve"
+            ? isDraw
+              ? "+0.5 EPA"
+              : didWin
+                ? "+1 EPA"
+                : "-1 EPA (min 0)"
+            : null;
 
         const accentBadgeColor = isDraw
           ? "#64748b"
@@ -2818,8 +3050,16 @@ export default function MonixChess({
                 {reasonLabel}
               </motion.div>
 
-              <div className="text-[11px] font-mono mb-6" style={{ color: th.textMuted }}>
-                {moveHistory.length} moves played
+              <div className="text-[11px] font-mono mb-6 flex items-center justify-center gap-2" style={{ color: th.textMuted }}>
+                <span>{moveHistory.length} moves played</span>
+                {epaDeltaBadge && (
+                  <span
+                    className="px-2 py-0.5 rounded-full text-[10px] font-bold"
+                    style={{ background: `${accentBadgeColor}20`, color: accentBadgeColor }}
+                  >
+                    {epaDeltaBadge}
+                  </span>
+                )}
               </div>
 
               <div className="space-y-2.5">
@@ -2892,6 +3132,55 @@ export default function MonixChess({
           </motion.div>
         );
       })()}
+      {/* ── Confirmation Dialog (Resign / Leave / Draw Offer) ── */}
+      {confirmAction && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4">
+          <div
+            className="w-full max-w-xs rounded-2xl p-5 border shadow-2xl space-y-4 text-center"
+            style={{ background: th.surface, borderColor: th.surfaceBorder, color: th.textPrimary }}
+          >
+            <div className="text-base font-bold">
+              {confirmAction === "resign"
+                ? "Resign Match?"
+                : confirmAction === "leave"
+                  ? "Leave Active Match?"
+                  : "Offer Draw?"}
+            </div>
+            <p className="text-xs leading-relaxed" style={{ color: th.textMuted }}>
+              {confirmAction === "resign"
+                ? "Resigning will immediately end the match and award the win to your opponent."
+                : confirmAction === "leave"
+                  ? "Leaving an active match counts as a forfeit and awards the win to your opponent."
+                  : "Send a draw offer to your opponent? Both players receive +0.5 EPA if accepted."}
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setConfirmAction(null)}
+                className="flex-1 py-2 rounded-xl border text-xs font-semibold"
+                style={{ borderColor: th.ctrlBorder, color: th.ctrlText }}
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => {
+                  if (confirmAction === "resign") executeConfirmedResign();
+                  else if (confirmAction === "leave") void executeConfirmedLeaveMatch();
+                  else executeConfirmedDrawOffer();
+                }}
+                className="flex-1 py-2 rounded-xl text-xs font-bold text-white"
+                style={{ background: confirmAction === "draw" ? th.accent : "#dc2626" }}
+              >
+                {confirmAction === "resign"
+                  ? "Confirm Resign"
+                  : confirmAction === "leave"
+                    ? "Leave & Forfeit"
+                    : "Send Offer"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {renderSocialOverlays()}
       </div>
   );

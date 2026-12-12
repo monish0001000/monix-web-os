@@ -228,7 +228,8 @@ describe("MONIX Chess Dashboard, Elo & Match Archive", () => {
     expect(record1.blackDelta).toBe(-16);
 
     const profileAfterFirst = await ChessMatchService.getPlayerProfile("player_one");
-    expect(profileAfterFirst.rating).toBe(16);
+    expect(profileAfterFirst.rating).toBe(1216);
+    expect(profileAfterFirst.epa).toBe(1);
     expect(profileAfterFirst.gamesPlayed).toBe(1);
     expect(profileAfterFirst.wins).toBe(1);
 
@@ -236,7 +237,8 @@ describe("MONIX Chess Dashboard, Elo & Match Archive", () => {
     expect(record2.match.id).toBe("match_idemp_001");
 
     const profileAfterRetry = await ChessMatchService.getPlayerProfile("player_one");
-    expect(profileAfterRetry.rating).toBe(16);
+    expect(profileAfterRetry.rating).toBe(1216);
+    expect(profileAfterRetry.epa).toBe(1);
     expect(profileAfterRetry.gamesPlayed).toBe(1);
     expect(profileAfterRetry.wins).toBe(1);
   });

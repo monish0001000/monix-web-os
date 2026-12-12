@@ -4,12 +4,41 @@ import {
   ChessRatingLedgerEntry,
 } from "./types";
 
-export const INITIAL_RATING = 0;
+export const INITIAL_RATING = 1200;
 export const PROVISIONAL_THRESHOLD = 10;
 export const K_PROVISIONAL = 32;
 export const K_ESTABLISHED = 16;
-export const MIN_RATING = 0;
+export const MIN_RATING = 100;
 export const MIN_MOVES_FOR_RATED = 2; // games aborted before 2 ply (1 full turn) have no rating impact
+
+export const INITIAL_EPA = 0;
+export const MIN_EPA = 0;
+export const EPA_WIN = 1;
+export const EPA_LOSS = -1;
+export const EPA_DRAW = 0.5;
+
+/**
+ * Computes the EPA point delta for a completed match outcome.
+ * Aborted matches (< 2 ply) grant 0 delta.
+ */
+export function calculateEpaDelta(
+  outcome: "win" | "loss" | "draw",
+  totalMovesCount: number
+): number {
+  if (totalMovesCount < MIN_MOVES_FOR_RATED) return 0;
+  if (outcome === "win") return EPA_WIN;
+  if (outcome === "loss") return EPA_LOSS;
+  return EPA_DRAW;
+}
+
+/**
+ * Safely applies an EPA delta while enforcing a strict 0 floor (EPA never goes negative).
+ */
+export function applyEpaDelta(currentEpa: number, resultDelta: number): number {
+  const base = Number.isFinite(currentEpa) ? currentEpa : INITIAL_EPA;
+  const next = Math.max(MIN_EPA, base + resultDelta);
+  return Math.round(next * 10) / 10;
+}
 
 export const POINTS_WIN = 25;
 export const POINTS_DRAW = 10;

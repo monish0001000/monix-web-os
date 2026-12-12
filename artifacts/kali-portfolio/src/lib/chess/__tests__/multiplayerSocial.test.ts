@@ -6,6 +6,9 @@ import { ChessMatchmakingService } from "../matchmakingService";
 import { ChessMatchService } from "../matchService";
 import { InMemoryFriendService } from "../friendService";
 import { InMemoryRealtimePresenceEngine } from "../realtimePresence";
+import { applyEpaDelta, calculateEpaDelta, INITIAL_EPA, MIN_EPA } from "../elo";
+import { sanitizeChatText } from "../../../components/chess/MatchChatPanel";
+import { deriveConnectionQuality } from "../../../components/chess/ConnectionStatusBar";
 import type { ChessUserIdentity } from "../types";
 
 const mockStorage: Record<string, string> = {};
@@ -311,5 +314,187 @@ describe("MONIX Chess Real-Time Multiplayer, Matchmaking & Social", () => {
     expect(timedOut.status).toBe("COMPLETED");
     expect(timedOut.winner).toBe("b");
     expect(timedOut.endReason).toBe("timeout");
+  });
+
+  it("synchronizes resignation cleanly and blocks further moves or duplicate resignation", async () => {
+    const chal = await challengeService.createChallenge({
+      challenger: alice,
+      recipient: bob,
+      timeControl: "5m",
+    });
+    const { match } = await challengeService.acceptChallenge(chal.id, bob, "w");
+    await challengeService.confirmMatchReady(match.id, alice.id);
+    const live = await challengeService.confirmMatchReady(match.id, bob.id);
+
+    const resigned = await multiplayerService.resignMatch(live.id, alice.id);
+    expect(resigned.status).toBe("COMPLETED");
+    expect(resigned.winner).toBe("b");
+    expect(resigned.endReason).toBe("resignation");
+    expect(resigned.resignedBy).toBe(alice.id);
+
+    await expect(
+      multiplayerService.submitMove({
+        matchId: live.id,
+        from: "e2",
+        to: "e4",
+        expectedPly: 0,
+        playerId: alice.id,
+      })
+    ).rejects.toThrow("COMPLETED");
+
+    await expect(multiplayerService.resignMatch(live.id, bob.id)).rejects.toThrow(
+      "COMPLETED"
+    );
+  });
+
+  it("handles voluntary walkout (forfeitMatch) and stops completed match immediately", async () => {
+    const chal = await challengeService.createChallenge({
+      challenger: alice,
+      recipient: bob,
+      timeControl: "3m",
+    });
+    const { match } = await challengeService.acceptChallenge(chal.id, bob, "w");
+    await challengeService.confirmMatchReady(match.id, alice.id);
+    const live = await challengeService.confirmMatchReady(match.id, bob.id);
+
+    const forfeited = await multiplayerService.forfeitMatch(live.id, bob.id);
+    expect(forfeited.status).toBe("COMPLETED");
+    expect(forfeited.winner).toBe("w");
+    expect(forfeited.endReason).toBe("forfeit");
+    expect(forfeited.forfeitedBy).toBe(bob.id);
+
+    await expect(
+      multiplayerService.submitMove({
+        matchId: live.id,
+        from: "d2",
+        to: "d4",
+        expectedPly: 0,
+        playerId: alice.id,
+      })
+    ).rejects.toThrow("COMPLETED");
+  });
+
+  it("enforces disconnection grace period before abandonment forfeit can be claimed", async () => {
+    const chal = await challengeService.createChallenge({
+      challenger: alice,
+      recipient: bob,
+      timeControl: "10m",
+    });
+    const { match } = await challengeService.acceptChallenge(chal.id, bob, "w");
+    await challengeService.confirmMatchReady(match.id, alice.id);
+    const live = await challengeService.confirmMatchReady(match.id, bob.id);
+
+    // Bob disconnects now
+    await multiplayerService.markDisconnected(live.id, bob.id);
+
+    // Grace period not yet elapsed (60s)
+    await expect(
+      multiplayerService.claimDisconnectForfeit(live.id, alice.id, 60_000)
+    ).rejects.toThrow("grace period");
+
+    // Backdate Bob's blackDisconnectedAt timestamp by 65s
+    await storage.runTransaction(async (tx) => {
+      await tx.updateMatch(live.id, {
+        blackDisconnectedAt: Date.now() - 65_000,
+      });
+    });
+
+    const abandoned = await multiplayerService.claimDisconnectForfeit(live.id, alice.id, 60_000);
+    expect(abandoned.status).toBe("COMPLETED");
+    expect(abandoned.winner).toBe("w");
+    expect(abandoned.endReason).toBe("abandonment");
+    expect(abandoned.forfeitedBy).toBe(bob.id);
+  });
+
+  it("handles draw offer, decline, accept, and rejects draw on completed matches", async () => {
+    const chal = await challengeService.createChallenge({
+      challenger: alice,
+      recipient: bob,
+      timeControl: "5m",
+    });
+    const { match } = await challengeService.acceptChallenge(chal.id, bob, "w");
+    await challengeService.confirmMatchReady(match.id, alice.id);
+    const live = await challengeService.confirmMatchReady(match.id, bob.id);
+
+    // Alice offers draw
+    await multiplayerService.offerDraw(live.id, alice.id);
+    // Duplicate offer rejected
+    await expect(multiplayerService.offerDraw(live.id, bob.id)).rejects.toThrow("already pending");
+
+    // Bob declines draw
+    const declined = await multiplayerService.respondDraw(live.id, bob.id, false);
+    expect(declined.status).toBe("IN_PROGRESS");
+    expect(declined.drawOffer).toBeNull();
+
+    // Alice offers again, Bob accepts
+    await multiplayerService.offerDraw(live.id, alice.id);
+    const drawn = await multiplayerService.respondDraw(live.id, bob.id, true);
+    expect(drawn.status).toBe("COMPLETED");
+    expect(drawn.winner).toBe("draw");
+    expect(drawn.endReason).toBe("draw");
+
+    // Cannot offer or accept draw after completion
+    await expect(multiplayerService.offerDraw(live.id, alice.id)).rejects.toThrow(
+      "Match is not active"
+    );
+  });
+
+  it("enforces EPA scoring (+1 win, -1 loss, +0.5 draw, min 0) and idempotent match recording", async () => {
+    expect(INITIAL_EPA).toBe(0);
+    expect(MIN_EPA).toBe(0);
+
+    // 10 -> 11 on win, 10 -> 9 on loss, 1 -> 0 on loss, 0 -> 0 on loss, +0.5 on draw, 0 on < 2 ply
+    expect(applyEpaDelta(10, calculateEpaDelta("win", 12))).toBe(11);
+    expect(applyEpaDelta(10, calculateEpaDelta("loss", 12))).toBe(9);
+    expect(applyEpaDelta(1, calculateEpaDelta("loss", 12))).toBe(0);
+    expect(applyEpaDelta(0, calculateEpaDelta("loss", 12))).toBe(0);
+    expect(applyEpaDelta(2, calculateEpaDelta("draw", 12))).toBe(2.5);
+    expect(applyEpaDelta(5, calculateEpaDelta("draw", 1))).toBe(5);
+
+    const record = {
+      id: "epa_match_1",
+      white: { uid: alice.id, displayName: alice.name, rating: 1200 },
+      black: { uid: bob.id, displayName: bob.name, rating: 1200 },
+      result: "1-0" as const,
+      winner: "white" as const,
+      termination: "checkmate" as const,
+      timeControl: { initialSeconds: 300, incrementSeconds: 0, name: "5 min" },
+      pgn: "1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7#",
+      moves: ["e4", "e5", "Qh5", "Nc6", "Bc4", "Nf6", "Qxf7#"],
+      finalFen: "r1bqkb1r/pppp1Qpp/2n2n2/4p3/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 0 4",
+      rated: true,
+      mode: "pvp" as const,
+      startedAt: Date.now() - 12_000,
+      endedAt: Date.now(),
+      participants: [alice.id, bob.id],
+      idempotencyKey: "epa_match_1_idemp",
+    };
+
+    const first = await ChessMatchService.recordCompletedMatch(record);
+    expect(first.match.id).toBe("epa_match_1");
+    // Duplicate recording must be ignored
+    const second = await ChessMatchService.recordCompletedMatch(record);
+    expect(second.match.id).toBe("epa_match_1");
+
+    const aliceProfile = await ChessMatchService.getPlayerProfile(alice.id);
+    const bobProfile = await ChessMatchService.getPlayerProfile(bob.id);
+    expect(aliceProfile.epa).toBe(1);
+    expect(aliceProfile.wins).toBe(1);
+    expect(bobProfile.epa).toBe(0); // Clamped at 0
+    expect(bobProfile.losses).toBe(1);
+  });
+
+  it("sanitizes chat messages and derives connection quality accurately", () => {
+    expect(sanitizeChatText("  Hello <script>alert(1)</script>\x00  ")).toBe(
+      "Hello scriptalert(1)/script"
+    );
+    expect(sanitizeChatText("a".repeat(600)).length).toBe(500);
+
+    expect(deriveConnectionQuality(35, "Online")).toBe("Excellent");
+    expect(deriveConnectionQuality(85, "Online")).toBe("Good");
+    expect(deriveConnectionQuality(180, "Online")).toBe("Fair");
+    expect(deriveConnectionQuality(420, "Online")).toBe("Poor");
+    expect(deriveConnectionQuality(30, "Reconnecting")).toBe("Fair");
+    expect(deriveConnectionQuality(30, "Disconnected")).toBe("Poor");
   });
 });

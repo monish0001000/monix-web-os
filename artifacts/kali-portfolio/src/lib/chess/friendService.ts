@@ -46,7 +46,8 @@ function mapFirestoreDocToPublicProfile(uid: string, data: Record<string, any>):
       ? data.ratings.rapid
       : typeof data.rating === "number"
       ? data.rating
-      : 0;
+      : 1200;
+  const epa = typeof data.epa === "number" ? data.epa : 0;
   const overall = data.stats?.overall;
   const wins = overall?.totalWins ?? data.stats?.wins ?? 0;
   const losses = overall?.totalLosses ?? data.stats?.losses ?? 0;
@@ -63,6 +64,7 @@ function mapFirestoreDocToPublicProfile(uid: string, data: Record<string, any>):
     displayName: data.displayName || data.username || "Chess Operative",
     photoURL: data.customAvatarUrl || data.photoURL || null,
     rating: rapidRating,
+    epa,
     rank: data.rank || computePlayerRank(rapidRating).rank,
     title: data.title ?? null,
     bio: data.bio,

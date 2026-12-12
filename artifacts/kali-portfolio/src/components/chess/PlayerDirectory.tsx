@@ -352,7 +352,7 @@ export default function PlayerDirectory({
 
                     <div className="flex items-center gap-2 mt-0.5 flex-wrap text-[11px]">
                       <span className="font-bold tabular-nums" style={{ color: palette.accentText }}>
-                        {player.rating} EPA
+                        {player.epa ?? 0} EPA · {player.rating} Elo
                       </span>
                       <span style={{ color: rankInfo.tierColor }} className="font-semibold">
                         {player.rank || rankInfo.rank}

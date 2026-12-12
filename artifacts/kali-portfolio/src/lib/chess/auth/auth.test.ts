@@ -176,9 +176,10 @@ describe("MONIX Chess Authentication & Player Identity", () => {
     expect(profA.uid).toBe("firebase_uid_alpha_001");
     expect(profA.displayName).toBe("Bobby Fischer");
     expect(profA.username.startsWith("bobby_fischer")).toBe(true);
-    expect(profA.ratings.rapid).toBe(0);
-    expect(profA.ratings.blitz).toBe(0);
-    expect(profA.ratings.bullet).toBe(0);
+    expect(profA.ratings.rapid).toBe(1200);
+    expect(profA.ratings.blitz).toBe(1200);
+    expect(profA.ratings.bullet).toBe(1200);
+    expect(profA.epa).toBe(0);
     expect(profA.stats.overall.totalGames).toBe(0);
 
     expect((profA as unknown as { email?: unknown }).email).toBeUndefined();

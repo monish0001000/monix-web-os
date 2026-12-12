@@ -61,8 +61,8 @@ service cloud.firestore {
            ((resource.data.currentTurn == 'w' && request.auth.uid == resource.data.whitePlayer.id) ||
             (resource.data.currentTurn == 'b' && request.auth.uid == resource.data.blackPlayer.id))) ||
 
-          // 3. Draw offer / response / resignation / timeout / heartbeat (cannot alter move history)
-          (resource.data.status in ['READY', 'IN_PROGRESS'] &&
+          // 3. Draw offer / response / resignation / forfeit / timeout / heartbeat (cannot alter move history)
+          (resource.data.status in ['WAITING_FOR_PLAYERS', 'READY', 'IN_PROGRESS'] &&
            request.resource.data.moves.size() == resource.data.moves.size() &&
            request.resource.data.fen == resource.data.fen)
         );
@@ -101,11 +101,12 @@ service cloud.firestore {
         !('email' in request.resource.data) &&
         !('role' in request.resource.data) &&
         !('clearance' in request.resource.data) &&
-        request.resource.data.ratings.rapid in [0, 1500] &&
-        request.resource.data.ratings.blitz in [0, 1500] &&
-        request.resource.data.ratings.bullet in [0, 1500] &&
-        (!('rating' in request.resource.data) || request.resource.data.rating in [0, 1500]) &&
-        (!('points' in request.resource.data) || request.resource.data.points in [0, 1500]) &&
+        request.resource.data.ratings.rapid in [0, 1200, 1500] &&
+        request.resource.data.ratings.blitz in [0, 1200, 1500] &&
+        request.resource.data.ratings.bullet in [0, 1200, 1500] &&
+        (!('rating' in request.resource.data) || request.resource.data.rating in [0, 1200, 1500]) &&
+        (!('points' in request.resource.data) || request.resource.data.points in [0, 1200, 1500]) &&
+        (!('epa' in request.resource.data) || request.resource.data.epa == 0) &&
         request.resource.data.stats.overall.totalGames == 0 &&
         request.resource.data.stats.overall.totalWins == 0 &&
         request.resource.data.stats.overall.totalLosses == 0 &&
@@ -126,7 +127,7 @@ service cloud.firestore {
           (
             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'rating', 'ratings', 'peakRating', 'provisional', 'gamesPlayed',
-              'wins', 'losses', 'draws', 'winRate', 'points', 'rank',
+              'wins', 'losses', 'draws', 'winRate', 'points', 'epa', 'rank',
               'currentStreak', 'bestStreak', 'whiteStats', 'blackStats',
               'stats', 'lastMatchId', 'updatedAt'
             ]) &&
