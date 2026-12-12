@@ -122,6 +122,7 @@ const INSTALLED_APPS = [
   { name: "Web Browser",          id: "browser",       version: "118.0",  category: "Internet",     color: "#7ec8e3" },
   { name: "GitHub",                id: "github",        version: "1.0.0",  category: "Developer",    color: "#e0e0e0" },
   { name: "Portfolio",             id: "portfolio",     version: "1.0.0",  category: "Productivity", color: "#90d090" },
+  { name: "MONIX Market",          id: "fruitshop",     version: "1.0.0",  category: "Apps",         color: "#fb923c" },
   { name: "Sentinel SOC",          id: "sentinel",      version: "2.4.1",  category: "Security",     color: "#00c4ff" },
   { name: "AURA AI",               id: "aura",          version: "0.9.3",  category: "AI",           color: "#c084fc" },
   { name: "CyberChef",             id: "cyberchef",     version: "10.5.2", category: "Security",     color: "#ff7a00" },

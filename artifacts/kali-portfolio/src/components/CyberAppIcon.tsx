@@ -38,6 +38,11 @@ export const CYBER_APP_THEMES: Record<string, { color: string; bg: string; label
     bg: "rgba(52, 211, 153, 0.12)",
     label: "Operative Dossier",
   },
+  fruitshop: {
+    color: "#fb923c",
+    bg: "rgba(251, 146, 60, 0.14)",
+    label: "MONIX Market",
+  },
   github: {
     color: "#e2e8f0",
     bg: "rgba(226, 232, 240, 0.12)",
@@ -348,6 +353,29 @@ export default function CyberAppIcon({
           <circle cx="12" cy="12" r="2.2" stroke="#00f0ff" strokeWidth="1.2" fill="#00f0ff" fillOpacity="0.25" />
           <line x1="12" y1="8" x2="12" y2="16" stroke="#38bdf8" strokeWidth="1" opacity="0.6" />
           <line x1="8" y1="12" x2="16" y2="12" stroke="#38bdf8" strokeWidth="1" opacity="0.6" />
+        </svg>
+      );
+
+    case "fruitshop":
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          width={size}
+          height={size}
+          fill="none"
+          className={className}
+          style={glowStyle}
+        >
+          <defs>
+            <linearGradient id="fruitGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#fb923c" />
+              <stop offset="100%" stopColor="#ea580c" />
+            </linearGradient>
+          </defs>
+          <circle cx="12" cy="13.5" r="7" fill="url(#fruitGrad)" stroke="#fdba74" strokeWidth="1" />
+          <path d="M12 6.5 C12 4.2, 16 3, 18 4.2 C16.4 6.5, 13.8 7, 12 6.5 Z" fill="#22c55e" />
+          <line x1="12" y1="6.5" x2="12" y2="3.5" stroke="#a16207" strokeWidth="1.4" strokeLinecap="round" />
+          <circle cx="9.6" cy="11.2" r="1.1" fill="#ffedd5" opacity="0.7" />
         </svg>
       );
 

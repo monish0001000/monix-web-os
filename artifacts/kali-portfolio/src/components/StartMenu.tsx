@@ -40,6 +40,7 @@ const APPS: AppEntry[] = [
   { id: "dossier",         label: "Dossier",      category: "intel",    desc: "Classified Intel File" },
   { id: "securecomm",      label: "MONIX-COMM",   category: "intel",    desc: "Encrypted Comms" },
   { id: "portfolio",       label: "Credentials",  category: "dev",      desc: "Operative Dossier" },
+  { id: "fruitshop",       label: "Fruit Shop",   category: "dev",      desc: "MONIX Market Storefront & Lab" },
   { id: "taskmanager",     label: "Telemetry",    category: "system",   desc: "Kernel Monitor & CPU" },
   { id: "settings",        label: "Settings",     category: "system",   desc: "System Overdrive" },
 

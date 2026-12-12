@@ -498,6 +498,28 @@ function RedTeamDesktopIcon() {
   );
 }
 
+function FruitShopDesktopIcon() {
+  return (
+    <svg viewBox="0 0 36 36" className="w-full h-full drop-shadow-[0_2px_8px_rgba(251,146,60,0.45)]">
+      <defs>
+        <linearGradient id="fruitShopBg" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#1f140a" />
+          <stop offset="100%" stopColor="#0f0a05" />
+        </linearGradient>
+        <linearGradient id="fruitShopOrange" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#fb923c" />
+          <stop offset="100%" stopColor="#ea580c" />
+        </linearGradient>
+      </defs>
+      <rect x="2" y="2" width="32" height="32" rx="7" fill="url(#fruitShopBg)" stroke="#fb923c" strokeOpacity="0.65" strokeWidth="1.2" />
+      <circle cx="18" cy="20" r="8.5" fill="url(#fruitShopOrange)" />
+      <path d="M18 11.5 C18 8.5, 22.5 7, 25 8.5 C23 11.5, 20 12, 18 11.5 Z" fill="#22c55e" />
+      <path d="M18 11.5 L18 8" stroke="#854d0e" strokeWidth="1.4" strokeLinecap="round" />
+      <circle cx="15" cy="17.5" r="1.4" fill="#fed7aa" opacity="0.6" />
+    </svg>
+  );
+}
+
 const DESKTOP_ICONS = [
   { id: "home",          label: "Home",           icon: <HomeIcon />,           window: "files"         },
   { id: "trash",         label: "Trash",          icon: <TrashIcon />,          window: "trash"         },
@@ -516,6 +538,7 @@ const DESKTOP_ICONS = [
   { id: "securecomm",    label: "MONIX-COMM",     icon: <SecureCommIcon />,     window: "securecomm"    },
   { id: "dossier",       label: "Dossier",        icon: <DossierIcon />,        window: "dossier"       },
   { id: "redteam",       label: "Red Team",       icon: <RedTeamDesktopIcon />, window: "redteam"       },
+  { id: "fruitshop",     label: "Fruit Shop",     icon: <FruitShopDesktopIcon />, window: "fruitshop"   },
 ];
 
 function IconItem({

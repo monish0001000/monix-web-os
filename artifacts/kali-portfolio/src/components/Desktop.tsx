@@ -7,6 +7,7 @@ import FileExplorer from "./FileExplorer";
 import Trash from "./Trash";
 import GitHubApp from "./GitHubApp";
 import PortfolioApp from "./PortfolioApp";
+import FruitShopApp from "./FruitShopApp";
 import BrowserApp from "./BrowserApp";
 import WallpaperPicker from "./WallpaperPicker";
 import SentinelApp from "./SentinelApp";
@@ -37,6 +38,7 @@ const PROCESS_INFO: Record<string, { name: string; icon: string }> = {
   trash:           { name: "Quarantine Trash",  icon: "trash" },
   github:          { name: "GitHub Nexus",      icon: "github" },
   portfolio:       { name: "Operative Dossier", icon: "portfolio" },
+  fruitshop:       { name: "MONIX Market",      icon: "fruitshop" },
   browser:         { name: "NetRunner Browser", icon: "browser" },
   wallpaperpicker: { name: "Holo Wallpapers",   icon: "wallpaperpicker" },
   sentinel:        { name: "Sentinel SOC",      icon: "sentinel" },
@@ -72,6 +74,7 @@ const WINDOW_LABELS: Record<string, string> = {
   trash:           "Trash",
   github:          "GitHub",
   portfolio:       "Portfolio",
+  fruitshop:       "MONIX Market — Fruit Shop",
   browser:         "Web Browser",
   wallpaperpicker: "Wallpaper Picker",
   sentinel:        "Sentinel SOC",
@@ -360,6 +363,7 @@ export default function Desktop() {
       trash:           { x: window.innerWidth / 2 - 250, y: window.innerHeight / 2 - 175 },
       github:          { x: window.innerWidth / 2 - 340, y: window.innerHeight / 2 - 280 },
       portfolio:       { x: window.innerWidth / 2 - 450, y: window.innerHeight / 2 - 290 },
+      fruitshop:       { x: window.innerWidth / 2 - 520, y: window.innerHeight / 2 - 330 },
       browser:         { x: Math.round(window.innerWidth * 0.09), y: Math.round(window.innerHeight * 0.09) },
       wallpaperpicker: { x: window.innerWidth / 2 - 280, y: window.innerHeight / 2 - 230 },
       sentinel:        { x: window.innerWidth / 2 - 460, y: window.innerHeight / 2 - 300 },
@@ -577,6 +581,21 @@ export default function Desktop() {
               initialX={getInitialPosition("portfolio").x}
               initialY={getInitialPosition("portfolio").y}
               zIndex={getWin("portfolio")!.zIndex}
+            />
+          </div>
+        )}
+
+        {getWin("fruitshop") && (
+          <div key="win-fruitshop" style={{ display: getWin("fruitshop")!.minimized ? "none" : "contents" }}>
+            <FruitShopApp
+              key="fruitshop"
+              onClose={() => handleCloseWindow("fruitshop")}
+              onMinimize={() => handleMinimizeWindow("fruitshop")}
+              isActive={activeWindow === "fruitshop"}
+              onFocus={() => bringToFront("fruitshop")}
+              initialX={getInitialPosition("fruitshop").x}
+              initialY={getInitialPosition("fruitshop").y}
+              zIndex={getWin("fruitshop")!.zIndex}
             />
           </div>
         )}
