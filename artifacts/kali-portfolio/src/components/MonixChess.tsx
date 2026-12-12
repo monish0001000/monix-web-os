@@ -1039,18 +1039,17 @@ export default function MonixChess({
       const myColor: PlayerColor = isWhite ? "w" : "b";
 
       // Fast incremental board rehydration (avoids O(N) full PGN replay on every move)
+      let boardChanged = true;
       try {
         const currentLen = chessRef.current.history().length;
         const incomingMoves = match.moves || [];
         if (incomingMoves.length === currentLen && chessRef.current.fen() === match.fen) {
-          // Already up to date (optimistic move confirmed)
+          boardChanged = false;
         } else if (incomingMoves.length === currentLen + 1) {
           const applied = chessRef.current.move(incomingMoves[incomingMoves.length - 1]);
           if (!applied || chessRef.current.fen() !== match.fen) {
             chessRef.current.load(match.fen);
           }
-        } else if (incomingMoves.length > 0) {
-          chessRef.current.load(match.fen);
         } else {
           chessRef.current.load(match.fen);
         }
@@ -1061,7 +1060,9 @@ export default function MonixChess({
       const lm = match.lastMove
         ? { from: match.lastMove.from as Square, to: match.lastMove.to as Square }
         : null;
-      syncBoard(lm);
+      if (boardChanged) {
+        syncBoard(lm);
+      }
       setTimers({
         w: Math.ceil(match.whiteTimeRemainingMs / 1000),
         b: Math.ceil(match.blackTimeRemainingMs / 1000),
@@ -1714,6 +1715,35 @@ export default function MonixChess({
     }
   }, [activeMatch, activeIdentity, onlineTimeControl, challengeService, multiplayerService, handleReset]);
 
+  const handleNewSettings = useCallback(() => {
+    isMatchRecordedRef.current = false;
+    timeoutClaimedRef.current = null;
+    matchStartTimeRef.current = Date.now();
+    multiplayerService.setActiveMatchId(null);
+    setActiveMatchId(null);
+    setActiveMatch(null);
+    setShowReadyOverlay(false);
+    setPremove(null);
+    premoveRef.current = null;
+    chess.reset();
+    syncBoard(null);
+    setSelected(null);
+    setLegalMoves([]);
+    setHint(null);
+    setLastMove(null);
+    setReviewSnaps([]);
+    setReviewIdx(-1);
+    setTimers({ w: 600, b: 600 });
+    setGameState((gs) => ({
+      phase: "setup",
+      mode: gs.mode,
+      playerColor: "w",
+      diffIdx: gs.diffIdx,
+      winner: null,
+      endReason: null,
+    }));
+  }, [chess, syncBoard, multiplayerService]);
+
   const handleQuit = useCallback(() => {
     isMatchRecordedRef.current = false; matchStartTimeRef.current = Date.now();
     multiplayerService.setActiveMatchId(null);
@@ -1891,14 +1921,27 @@ export default function MonixChess({
 
   useEffect(() => {
     if (!acceptedMatchRequest?.matchId) return;
+    isMatchRecordedRef.current = false;
+    timeoutClaimedRef.current = null;
+    matchStartTimeRef.current = Date.now();
     setOutgoingChallenge(null);
     setIncomingChallenge(null);
     setChallengeTarget(null);
     setIsSearchingQueue(false);
     setOnlineError(null);
+    setPremove(null);
+    premoveRef.current = null;
+    setSelected(null);
+    setLegalMoves([]);
+    setHint(null);
+    setLastMove(null);
+    setReviewSnaps([]);
+    setReviewIdx(-1);
+    chess.reset();
+    syncBoard(null);
     multiplayerService.setActiveMatchId(acceptedMatchRequest.matchId);
     setActiveMatchId(acceptedMatchRequest.matchId);
-  }, [acceptedMatchRequest?.nonce, acceptedMatchRequest?.matchId, multiplayerService]);
+  }, [acceptedMatchRequest?.nonce, acceptedMatchRequest?.matchId, multiplayerService, chess, syncBoard]);
 
   // ── Board memoization ──────────────────────────────────────────────────────
   const boardData = useMemo(() => chess.board(), [boardKey]);
@@ -1960,7 +2003,7 @@ export default function MonixChess({
   if (gameState.phase === "setup") {
     return (
       <div
-        className="min-h-screen flex flex-col items-center justify-center p-4 relative overflow-hidden"
+        className="min-h-full flex flex-col items-center justify-center p-3 sm:p-4 relative overflow-hidden"
         style={{ background: th.bg }}
       >
         {/* Background grid lines */}
@@ -2238,7 +2281,7 @@ export default function MonixChess({
   };
 
   return (
-    <div className="min-h-screen flex flex-col" style={{ background: th.bg }}>
+    <div className="min-h-full flex flex-col" style={{ background: th.bg }}>
       {/* Background grid */}
       <div className="fixed inset-0 pointer-events-none overflow-hidden">
         {theme === "dark" && Array.from({ length: 30 }).map((_, i) => (
@@ -2810,6 +2853,13 @@ export default function MonixChess({
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
+                  <button
+                    onClick={handleNewSettings}
+                    className="py-2 px-3 rounded-xl text-xs font-semibold border transition-all hover:opacity-80"
+                    style={{ borderColor: th.ctrlBorder, color: th.ctrlText }}
+                  >
+                    New Settings
+                  </button>
                   {reviewSnaps.length > 0 && (
                     <button
                       onClick={enterReview}
@@ -2822,7 +2872,7 @@ export default function MonixChess({
                   {onOpenDashboard ? (
                     <button
                       onClick={onOpenDashboard}
-                      className={`py-2 px-3 rounded-xl text-xs font-semibold border transition-all hover:opacity-80 ${reviewSnaps.length === 0 ? "col-span-2" : ""}`}
+                      className={`py-2 px-3 rounded-xl text-xs font-semibold border transition-all hover:opacity-80 ${reviewSnaps.length === 0 ? "" : "col-span-2"}`}
                       style={{ borderColor: th.ctrlBorder, color: th.ctrlText }}
                     >
                       Home Hub
@@ -2830,7 +2880,7 @@ export default function MonixChess({
                   ) : (
                     <button
                       onClick={handleQuit}
-                      className={`py-2 px-3 rounded-xl text-xs font-semibold border transition-all hover:opacity-80 ${reviewSnaps.length === 0 ? "col-span-2" : ""}`}
+                      className={`py-2 px-3 rounded-xl text-xs font-semibold border transition-all hover:opacity-80 ${reviewSnaps.length === 0 ? "" : "col-span-2"}`}
                       style={{ borderColor: th.ctrlBorder, color: th.ctrlText }}
                     >
                       Menu
