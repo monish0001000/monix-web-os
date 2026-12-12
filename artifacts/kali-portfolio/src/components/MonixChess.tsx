@@ -45,6 +45,7 @@ import OutgoingChallengeCard from "./chess/OutgoingChallengeCard";
 import IncomingInvitationCard from "./chess/IncomingInvitationCard";
 import MatchReadyOverlay from "./chess/MatchReadyOverlay";
 import TimeControlSelector from "./chess/TimeControlSelector";
+import MatchChatPanel from "./chess/MatchChatPanel";
 import { useChessTheme } from "./chess/chessTheme";
 import {
   getChessChallengeService,
@@ -460,28 +461,69 @@ const CapturedPanel = memo(function CapturedPanel({
   );
 });
 
+function getPremoveTargets(sq: Square, type: PieceSymbol, color: "w" | "b"): Square[] {
+  const f = sq.charCodeAt(0) - 97;
+  const r = parseInt(sq[1], 10);
+  const out: Square[] = [];
+  const push = (nf: number, nr: number) => {
+    if (nf >= 0 && nf <= 7 && nr >= 1 && nr <= 8) {
+      out.push((String.fromCharCode(97 + nf) + nr) as Square);
+    }
+  };
+  if (type === "p") {
+    const dir = color === "w" ? 1 : -1;
+    push(f, r + dir);
+    if ((color === "w" && r === 2) || (color === "b" && r === 7)) push(f, r + dir * 2);
+    push(f - 1, r + dir);
+    push(f + 1, r + dir);
+  } else if (type === "n") {
+    for (const [df, dr] of [[1,2],[2,1],[2,-1],[1,-2],[-1,-2],[-2,-1],[-2,1],[-1,2]]) {
+      push(f + df, r + dr);
+    }
+  } else if (type === "k") {
+    for (let df = -1; df <= 1; df++) {
+      for (let dr = -1; dr <= 1; dr++) {
+        if (df !== 0 || dr !== 0) push(f + df, r + dr);
+      }
+    }
+    if ((color === "w" && sq === "e1") || (color === "b" && sq === "e8")) {
+      push(f + 2, r);
+      push(f - 2, r);
+    }
+  } else {
+    const dirs: Array<[number, number]> = [];
+    if (type === "b" || type === "q") dirs.push([1,1],[1,-1],[-1,1],[-1,-1]);
+    if (type === "r" || type === "q") dirs.push([1,0],[-1,0],[0,1],[0,-1]);
+    for (const [df, dr] of dirs) {
+      for (let step = 1; step <= 7; step++) push(f + df * step, r + dr * step);
+    }
+  }
+  return out;
+}
+
 // ─── Square component (memoized) ──────────────────────────────────────────────
 const BoardSquare = memo(function BoardSquare({
   sq, piece, isSelected, isLegal, isHintFrom, isHintTo, isCheck,
-  isLastMoveFrom, isLastMoveTo,
-  isDragTarget, isDragFrom, onClick, onDragStart, onDragOver, onDrop, onDragEnd,
+  isLastMoveFrom, isLastMoveTo, isPremoveFrom, isPremoveTo,
+  isDragTarget, isDragFrom, onPointerDown, onContextMenu,
   squareBg, th,
 }: {
   sq: Square; piece: { type: PieceSymbol; color: "w" | "b" } | null;
   isSelected: boolean; isLegal: boolean; isHintFrom: boolean; isHintTo: boolean;
   isCheck: boolean; isLastMoveFrom: boolean; isLastMoveTo: boolean;
+  isPremoveFrom: boolean; isPremoveTo: boolean;
   isDragTarget: boolean; isDragFrom: boolean;
-  onClick: () => void; onDragStart: () => void; onDragOver: (e: React.DragEvent) => void;
-  onDrop: () => void; onDragEnd: () => void;
+  onPointerDown: (e: React.PointerEvent) => void;
+  onContextMenu: (e: React.MouseEvent) => void;
   squareBg: string; th: ThemeConfig;
 }) {
   return (
     <div
-      className="relative cursor-pointer select-none"
+      data-square={sq}
+      className="relative cursor-pointer select-none touch-none"
       style={{ backgroundColor: squareBg, aspectRatio: "1" }}
-      onClick={onClick}
-      onDragOver={onDragOver}
-      onDrop={onDrop}
+      onPointerDown={onPointerDown}
+      onContextMenu={onContextMenu}
     >
       {/* Last move highlight — rendered first so other overlays sit on top */}
       {(isLastMoveFrom || isLastMoveTo) && !isSelected && (
@@ -490,8 +532,18 @@ const BoardSquare = memo(function BoardSquare({
           style={{
             background: th.lastMoveBg,
             border: `1.5px solid ${th.lastMoveBorder}`,
-            // slightly stronger on the destination square
             opacity: isLastMoveTo ? 1 : 0.75,
+          }}
+        />
+      )}
+
+      {/* Pre-move highlight (Chess.com style crimson tint) */}
+      {(isPremoveFrom || isPremoveTo) && (
+        <div
+          className="absolute inset-0 pointer-events-none"
+          style={{
+            background: "rgba(244, 63, 94, 0.42)",
+            border: "1.5px solid rgba(244, 63, 94, 0.85)",
           }}
         />
       )}
@@ -517,13 +569,10 @@ const BoardSquare = memo(function BoardSquare({
       {/* Piece */}
       {piece && (
         <div
-          className={`absolute inset-[4%] select-none transition-transform duration-150 ease-out ${
-            isSelected ? "scale-110 -translate-y-0.5" : isLastMoveTo ? "scale-[1.03]" : "hover:scale-[1.04]"
+          className={`absolute inset-[4%] select-none pointer-events-none transition-transform duration-150 ease-out ${
+            isSelected ? "scale-110 -translate-y-0.5" : isLastMoveTo ? "scale-[1.03]" : ""
           }`}
-          style={{ opacity: isDragFrom ? 0.4 : 1, cursor: "grab", transition: "opacity 0.1s, transform 0.15s ease-out" }}
-          draggable
-          onDragStart={onDragStart}
-          onDragEnd={onDragEnd}
+          style={{ opacity: isDragFrom ? 0.25 : 1, transition: "opacity 0.08s, transform 0.15s ease-out" }}
         >
           <PieceSVG type={piece.type} color={piece.color} th={th} />
         </div>
@@ -627,6 +676,19 @@ export default function MonixChess({
   const [isAiThinking, setIsAiThinking] = useState(false);
   const [dragFrom, setDragFrom] = useState<Square | null>(null);
   const [dragOver, setDragOver] = useState<Square | null>(null);
+  const [premove, setPremove] = useState<{ from: Square; to: Square; promotion?: PieceSymbol } | null>(null);
+  const premoveRef = useRef<{ from: Square; to: Square; promotion?: PieceSymbol } | null>(null);
+  const [premoveSelected, setPremoveSelected] = useState<Square | null>(null);
+  const [pointerDrag, setPointerDrag] = useState<{
+    from: Square;
+    piece: { type: PieceSymbol; color: "w" | "b" };
+    startX: number;
+    startY: number;
+    curX: number;
+    curY: number;
+    active: boolean;
+    isPremove: boolean;
+  } | null>(null);
   const [promotionPending, setPromotionPending] = useState<{ from: Square; to: Square } | null>(null);
   const [showCheckWarning, setShowCheckWarning] = useState(false);
   const [logExpanded, setLogExpanded] = useState(false);
@@ -960,6 +1022,11 @@ export default function MonixChess({
     return () => { cancelled = true; };
   }, [authState, activeIdentity.id, multiplayerService]);
 
+  // Keep premoveRef in sync
+  useEffect(() => {
+    premoveRef.current = premove;
+  }, [premove]);
+
   // ── Single Active Match `onSnapshot` Subscription ──────────────────────────
   useEffect(() => {
     if (!activeMatchId) return;
@@ -970,14 +1037,19 @@ export default function MonixChess({
       const isWhite = match.whitePlayer.id === activeIdentity.id;
       const myColor: PlayerColor = isWhite ? "w" : "b";
 
-      // Rehydrate chess board from authoritative move list / FEN
+      // Fast incremental board rehydration (avoids O(N) full PGN replay on every move)
       try {
-        const fresh = new Chess();
-        if (match.moves && match.moves.length > 0) {
-          for (const san of match.moves) {
-            fresh.move(san);
+        const currentLen = chessRef.current.history().length;
+        const incomingMoves = match.moves || [];
+        if (incomingMoves.length === currentLen && chessRef.current.fen() === match.fen) {
+          // Already up to date (optimistic move confirmed)
+        } else if (incomingMoves.length === currentLen + 1) {
+          const applied = chessRef.current.move(incomingMoves[incomingMoves.length - 1]);
+          if (!applied || chessRef.current.fen() !== match.fen) {
+            chessRef.current.load(match.fen);
           }
-          chessRef.current.loadPgn(fresh.pgn());
+        } else if (incomingMoves.length > 0) {
+          chessRef.current.load(match.fen);
         } else {
           chessRef.current.load(match.fen);
         }
@@ -1016,8 +1088,53 @@ export default function MonixChess({
           winner: null,
           endReason: null,
         }));
+
+        // Execute queued Pre-Move immediately if it is now our turn and legal
+        if (match.currentTurn === myColor && premoveRef.current) {
+          const pm = premoveRef.current;
+          premoveRef.current = null;
+          setPremove(null);
+          setPremoveSelected(null);
+
+          const pieceOnFrom = chessRef.current.get(pm.from);
+          const autoPromo =
+            pm.promotion ||
+            (pieceOnFrom?.type === "p" &&
+            ((pieceOnFrom.color === "w" && pm.to[1] === "8") ||
+              (pieceOnFrom.color === "b" && pm.to[1] === "1"))
+              ? ("q" as PieceSymbol)
+              : undefined);
+
+          try {
+            const testGame = new Chess(match.fen);
+            const moved = testGame.move({ from: pm.from, to: pm.to, promotion: autoPromo });
+            if (moved) {
+              chessRef.current.move({ from: pm.from, to: pm.to, promotion: autoPromo });
+              syncBoard({ from: pm.from, to: pm.to });
+              void multiplayerService
+                .submitMove({
+                  matchId: match.id,
+                  from: pm.from,
+                  to: pm.to,
+                  promotion: autoPromo,
+                  expectedPly: match.moves.length,
+                  playerId: activeIdentity.id,
+                })
+                .catch(() => {
+                  try {
+                    chessRef.current.load(match.fen);
+                    syncBoard(lm);
+                  } catch {}
+                });
+            }
+          } catch {
+            // Pre-move became illegal in new position; ignore cleanly
+          }
+        }
       } else if (match.status === "COMPLETED") {
         setShowReadyOverlay(false);
+        setPremove(null);
+        premoveRef.current = null;
         multiplayerService.setActiveMatchId(null);
         recordOnlineMatch(match);
         buildReviewSnaps();
@@ -1044,7 +1161,7 @@ export default function MonixChess({
       }
     });
     return unsub;
-  }, [activeMatchId, activeIdentity.id, challengeService, multiplayerService, syncBoard, buildReviewSnaps, showReadyOverlay, recordOnlineMatch]);
+  }, [activeMatchId, activeIdentity.id, challengeService, multiplayerService, syncBoard, buildReviewSnaps, recordOnlineMatch]);
 
   // ── Online Challenges Subscription (only when authenticated) ───────────────
   useEffect(() => {
@@ -1244,9 +1361,52 @@ export default function MonixChess({
     checkGameOver();
   }, [gameState.mode, activeMatch, isSubmittingMove, chess, syncBoard, multiplayerService, activeIdentity.id, checkGameOver]);
 
-  // ── Move handling ──────────────────────────────────────────────────────────
+  // ── Move & Pre-Move handling (Pointer Drag + Tap) ──────────────────────────
   const handleSquareClick = useCallback((sq: Square) => {
-    if (!isPlayerTurn() || isAiThinking || gameState.phase !== "playing") return;
+    if (gameState.phase !== "playing" || isAiThinking) return;
+
+    // Pre-move mode when it's opponent's turn in Online mode
+    if (gameState.mode === "online" && chess.turn() !== gameState.playerColor) {
+      const piece = chess.get(sq);
+      if (premoveSelected) {
+        const selPiece = chess.get(premoveSelected);
+        if (selPiece && selPiece.color === gameState.playerColor) {
+          const targets = getPremoveTargets(premoveSelected, selPiece.type, selPiece.color);
+          if (targets.includes(sq) && sq !== premoveSelected) {
+            const isPromo =
+              selPiece.type === "p" &&
+              ((selPiece.color === "w" && sq[1] === "8") || (selPiece.color === "b" && sq[1] === "1"));
+            setPremove({
+              from: premoveSelected,
+              to: sq,
+              promotion: isPromo ? "q" : undefined,
+            });
+            setPremoveSelected(null);
+            setLegalMoves([]);
+            return;
+          }
+        }
+        if (piece && piece.color === gameState.playerColor) {
+          setPremoveSelected(sq);
+          setLegalMoves(getPremoveTargets(sq, piece.type, piece.color));
+          return;
+        }
+        setPremoveSelected(null);
+        setLegalMoves([]);
+        setPremove(null);
+        return;
+      }
+
+      if (piece && piece.color === gameState.playerColor) {
+        setPremoveSelected(sq);
+        setLegalMoves(getPremoveTargets(sq, piece.type, piece.color));
+      } else if (premove) {
+        setPremove(null);
+      }
+      return;
+    }
+
+    if (!isPlayerTurn()) return;
     if (selected) {
       if (legalMoves.includes(sq)) {
         const piece = chess.get(selected);
@@ -1270,27 +1430,127 @@ export default function MonixChess({
       setSelected(sq);
       setLegalMoves(chess.moves({ square: sq, verbose: true }).map((m) => m.to as Square));
     }
-  }, [chess, selected, legalMoves, isPlayerTurn, isAiThinking, gameState.phase, gameState.mode, gameState.playerColor, executePlayerMove]);
+  }, [chess, selected, premoveSelected, premove, legalMoves, isPlayerTurn, isAiThinking, gameState.phase, gameState.mode, gameState.playerColor, executePlayerMove]);
 
-  const handleDragStart = useCallback((sq: Square) => {
-    if (!isPlayerTurn() || isAiThinking || gameState.phase !== "playing") return;
-    const piece = chess.get(sq);
-    if (!piece || piece.color !== chess.turn()) return;
-    if (gameState.mode === "online" && piece.color !== gameState.playerColor) return;
-    setDragFrom(sq); setSelected(sq);
-    setLegalMoves(chess.moves({ square: sq, verbose: true }).map((m) => m.to as Square));
-  }, [chess, isPlayerTurn, isAiThinking, gameState.phase, gameState.mode, gameState.playerColor]);
-
-  const handleDrop = useCallback((sq: Square) => {
-    if (!dragFrom) { setDragFrom(null); setDragOver(null); return; }
-    if (legalMoves.includes(sq)) {
-      const piece = chess.get(dragFrom);
-      const isPromo = piece?.type === "p" && ((piece.color === "w" && sq[1] === "8") || (piece.color === "b" && sq[1] === "1"));
-      if (isPromo) { setPromotionPending({ from: dragFrom, to: sq }); }
-      else { void executePlayerMove(dragFrom, sq); setHint(null); }
+  const handleSquarePointerDown = useCallback((sq: Square, e: React.PointerEvent) => {
+    if (gameState.phase !== "playing" || isAiThinking) return;
+    if (e.button === 2) {
+      setPremove(null);
+      setPremoveSelected(null);
+      setSelected(null);
+      setLegalMoves([]);
+      return;
     }
-    setDragFrom(null); setDragOver(null); setSelected(null); setLegalMoves([]);
-  }, [chess, dragFrom, legalMoves, executePlayerMove]);
+
+    const piece = chess.get(sq);
+    const isMyOnlinePremoveTurn =
+      gameState.mode === "online" &&
+      chess.turn() !== gameState.playerColor &&
+      Boolean(piece && piece.color === gameState.playerColor);
+
+    const isMyNormalTurn =
+      isPlayerTurn() &&
+      Boolean(piece && piece.color === chess.turn() && (gameState.mode !== "online" || piece.color === gameState.playerColor));
+
+    if (!piece || (!isMyNormalTurn && !isMyOnlinePremoveTurn)) {
+      handleSquareClick(sq);
+      return;
+    }
+
+    e.preventDefault();
+    const targets = isMyOnlinePremoveTurn
+      ? getPremoveTargets(sq, piece.type, piece.color)
+      : chess.moves({ square: sq, verbose: true }).map((m) => m.to as Square);
+
+    if (isMyOnlinePremoveTurn) {
+      setPremoveSelected(sq);
+    } else {
+      setSelected(sq);
+    }
+    setLegalMoves(targets);
+    setDragFrom(sq);
+    setPointerDrag({
+      from: sq,
+      piece: { type: piece.type, color: piece.color },
+      startX: e.clientX,
+      startY: e.clientY,
+      curX: e.clientX,
+      curY: e.clientY,
+      active: false,
+      isPremove: isMyOnlinePremoveTurn,
+    });
+  }, [chess, gameState.phase, gameState.mode, gameState.playerColor, isAiThinking, isPlayerTurn, handleSquareClick]);
+
+  useEffect(() => {
+    if (!pointerDrag) return;
+
+    const onMove = (e: PointerEvent) => {
+      const dx = e.clientX - pointerDrag.startX;
+      const dy = e.clientY - pointerDrag.startY;
+      const movedEnough = pointerDrag.active || Math.hypot(dx, dy) >= 6;
+      setPointerDrag((prev) =>
+        prev ? { ...prev, curX: e.clientX, curY: e.clientY, active: movedEnough } : null
+      );
+      if (movedEnough) {
+        const el = document.elementFromPoint(e.clientX, e.clientY)?.closest("[data-square]") as HTMLElement | null;
+        const targetSq = el?.getAttribute("data-square") as Square | null;
+        setDragOver(targetSq);
+      }
+    };
+
+    const onUp = (e: PointerEvent) => {
+      if (pointerDrag.active) {
+        const el = document.elementFromPoint(e.clientX, e.clientY)?.closest("[data-square]") as HTMLElement | null;
+        const targetSq = el?.getAttribute("data-square") as Square | null;
+
+        if (targetSq && targetSq !== pointerDrag.from) {
+          if (pointerDrag.isPremove) {
+            const targets = getPremoveTargets(pointerDrag.from, pointerDrag.piece.type, pointerDrag.piece.color);
+            if (targets.includes(targetSq)) {
+              const isPromo =
+                pointerDrag.piece.type === "p" &&
+                ((pointerDrag.piece.color === "w" && targetSq[1] === "8") ||
+                  (pointerDrag.piece.color === "b" && targetSq[1] === "1"));
+              setPremove({
+                from: pointerDrag.from,
+                to: targetSq,
+                promotion: isPromo ? "q" : undefined,
+              });
+            }
+            setPremoveSelected(null);
+          } else {
+            const legal = chess.moves({ square: pointerDrag.from, verbose: true }).map((m) => m.to as Square);
+            if (legal.includes(targetSq)) {
+              const isPromo =
+                pointerDrag.piece.type === "p" &&
+                ((pointerDrag.piece.color === "w" && targetSq[1] === "8") ||
+                  (pointerDrag.piece.color === "b" && targetSq[1] === "1"));
+              if (isPromo) {
+                setPromotionPending({ from: pointerDrag.from, to: targetSq });
+              } else {
+                void executePlayerMove(pointerDrag.from, targetSq);
+                setHint(null);
+              }
+            }
+          }
+        }
+        setSelected(null);
+        setLegalMoves([]);
+      }
+      setDragFrom(null);
+      setDragOver(null);
+      setPointerDrag(null);
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+  }, [pointerDrag, chess, executePlayerMove]);
 
   const handlePromotion = (piece: PieceSymbol) => {
     if (!promotionPending) return;
@@ -1871,20 +2131,27 @@ export default function MonixChess({
                 key={sq}
                 sq={sq}
                 piece={piece}
-                isSelected={!isReview && selected === sq}
+                isSelected={!isReview && (selected === sq || premoveSelected === sq)}
                 isLegal={!isReview && legalMoves.includes(sq)}
                 isHintFrom={!isReview && (hint?.from === sq)}
                 isHintTo={!isReview && (hint?.to === sq)}
                 isLastMoveFrom={activeLmFrom === sq}
                 isLastMoveTo={activeLmTo === sq}
+                isPremoveFrom={!isReview && (premove?.from === sq)}
+                isPremoveTo={!isReview && (premove?.to === sq)}
                 isCheck={!isReview && (checkSquare === sq)}
                 isDragTarget={!isReview && (dragOver === sq && legalMoves.includes(sq))}
-                isDragFrom={!isReview && (dragFrom === sq)}
-                onClick={() => !isReview && handleSquareClick(sq)}
-                onDragStart={() => !isReview && handleDragStart(sq)}
-                onDragOver={(e) => { e.preventDefault(); if (!isReview) setDragOver(sq); }}
-                onDrop={() => !isReview && handleDrop(sq)}
-                onDragEnd={() => { if (!isReview) { setDragFrom(null); setDragOver(null); } }}
+                isDragFrom={!isReview && Boolean(pointerDrag?.active && dragFrom === sq)}
+                onPointerDown={(e) => !isReview && handleSquarePointerDown(sq, e)}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  if (!isReview) {
+                    setPremove(null);
+                    setPremoveSelected(null);
+                    setSelected(null);
+                    setLegalMoves([]);
+                  }
+                }}
                 squareBg={isLight ? th.squareLight : th.squareDark}
                 th={th}
               />
@@ -2235,11 +2502,20 @@ export default function MonixChess({
                 </div>
               )}
             </div>
+
+            {isOnline && activeMatch && (
+              <MatchChatPanel
+                matchId={activeMatch.id}
+                myUserId={activeIdentity.id}
+                myDisplayName={activeIdentity.name}
+                compact
+              />
+            )}
           </div>
         </div>
 
         {/* Right panel */}
-        <div className="w-full lg:w-48 xl:w-52 order-3 flex flex-row lg:flex-col gap-2">
+        <div className={`w-full ${isOnline ? "lg:w-64 xl:w-72" : "lg:w-48 xl:w-52"} order-3 flex flex-col gap-2`}>
           {/* White timer */}
           <div className="flex-1 lg:flex-none rounded-lg px-3 py-2.5 flex items-center justify-between transition-colors"
             style={{
@@ -2296,8 +2572,28 @@ export default function MonixChess({
               {moveHistory.length} moves{gameState.mode === "pve" ? ` · Depth ${diff.depth}` : gameState.mode === "online" ? " · Authoritative Sync" : ""}
             </div>
           </div>
+
+          {isOnline && activeMatch && (
+            <div className="hidden lg:block">
+              <MatchChatPanel
+                matchId={activeMatch.id}
+                myUserId={activeIdentity.id}
+                myDisplayName={activeIdentity.name}
+              />
+            </div>
+          )}
         </div>
       </div>
+
+      {/* Floating pointer drag piece ghost (works smoothly on both Mobile Touch & PC Mouse) */}
+      {pointerDrag?.active && (
+        <div
+          className="fixed pointer-events-none z-50 w-14 h-14 -translate-x-1/2 -translate-y-1/2 drop-shadow-2xl"
+          style={{ left: pointerDrag.curX, top: pointerDrag.curY }}
+        >
+          <PieceSVG type={pointerDrag.piece.type} color={pointerDrag.piece.color} th={th} />
+        </div>
+      )}
 
       {/* ── Promotion Modal ── */}
       {promotionPending && (
