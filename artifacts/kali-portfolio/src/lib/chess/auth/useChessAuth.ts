@@ -5,7 +5,7 @@
  */
 
 import { create } from "zustand";
-import type { ConfirmationResult, User } from "firebase/auth";
+import type { User } from "firebase/auth";
 import { getChessFirebase } from "../firebase";
 import { ChessAuthService } from "./chessAuthService";
 import { PlayerProfileService } from "./playerProfileService";
@@ -22,8 +22,6 @@ interface ChessAuthState {
   profile: ChessPlayerProfile | null;
   privateAccount: ChessPrivateAccount | null;
   authState: AuthState;
-  isPhoneVerified: boolean;
-  phoneNumber: string | null;
   error: AuthErrorInfo | null;
   isConfigured: boolean;
   initialized: boolean;
@@ -31,8 +29,6 @@ interface ChessAuthState {
   // Actions
   initialize: () => () => void;
   signIn: () => Promise<void>;
-  reauthenticateGoogle: () => Promise<void>;
-  completePhoneVerification: (confirmationResult: ConfirmationResult, otpCode: string) => Promise<void>;
   signOut: () => Promise<void>;
   updateProfile: (updates: {
     displayName?: string;
@@ -52,8 +48,6 @@ export const useChessAuthStore = create<ChessAuthState>((set, get) => ({
   profile: null,
   privateAccount: null,
   authState: "unauthenticated",
-  isPhoneVerified: false,
-  phoneNumber: null,
   error: null,
   isConfigured: false,
   initialized: false,
@@ -83,8 +77,6 @@ export const useChessAuthStore = create<ChessAuthState>((set, get) => ({
         profile: data.profile,
         privateAccount: data.privateAccount,
         authState: data.state,
-        isPhoneVerified: Boolean(data.user?.phoneNumber),
-        phoneNumber: data.user?.phoneNumber ?? null,
         error: data.error,
         initialized: true,
       });
@@ -116,21 +108,9 @@ export const useChessAuthStore = create<ChessAuthState>((set, get) => ({
     set({ authState: "authenticating", error: null });
 
     try {
-      const { user, profile, privateAccount, redirected, phoneVerificationRequired } =
+      const { user, profile, privateAccount, redirected } =
         await ChessAuthService.signInWithGoogle();
       if (redirected || !user) {
-        return;
-      }
-      if (phoneVerificationRequired || !user.phoneNumber) {
-        set({
-          user,
-          profile: null,
-          privateAccount: null,
-          authState: "phone_verification_required",
-          isPhoneVerified: false,
-          phoneNumber: null,
-          error: null,
-        });
         return;
       }
       set({
@@ -138,8 +118,6 @@ export const useChessAuthStore = create<ChessAuthState>((set, get) => ({
         profile,
         privateAccount,
         authState: "authenticated",
-        isPhoneVerified: true,
-        phoneNumber: user.phoneNumber,
         error: null,
       });
     } catch (err) {
@@ -151,43 +129,6 @@ export const useChessAuthStore = create<ChessAuthState>((set, get) => ({
     }
   },
 
-  reauthenticateGoogle: async () => {
-    set({ error: null });
-    try {
-      const user = await ChessAuthService.reauthenticateWithGoogle();
-      set({ user });
-    } catch (err) {
-      set({ error: err as AuthErrorInfo });
-      throw err;
-    }
-  },
-
-  completePhoneVerification: async (confirmationResult: ConfirmationResult, otpCode: string) => {
-    set({ authState: "authenticating", error: null });
-    try {
-      const { user, profile, privateAccount } = await ChessAuthService.verifyAndLinkPhoneOtp(
-        confirmationResult,
-        otpCode
-      );
-      set({
-        user,
-        profile,
-        privateAccount,
-        authState: "authenticated",
-        isPhoneVerified: Boolean(user.phoneNumber),
-        phoneNumber: user.phoneNumber ?? null,
-        error: null,
-      });
-    } catch (err) {
-      const authError = err as AuthErrorInfo;
-      set({
-        authState: "phone_verification_required",
-        error: authError,
-      });
-      throw authError;
-    }
-  },
-
   signOut: async () => {
     try {
       await ChessAuthService.signOut();
@@ -196,8 +137,6 @@ export const useChessAuthStore = create<ChessAuthState>((set, get) => ({
         profile: null,
         privateAccount: null,
         authState: "unauthenticated",
-        isPhoneVerified: false,
-        phoneNumber: null,
         error: null,
       });
     } catch (err) {
@@ -243,21 +182,18 @@ export const useChessAuthStore = create<ChessAuthState>((set, get) => ({
     const u = get().user;
     set({
       error: null,
-      authState: u ? (u.phoneNumber ? "authenticated" : "phone_verification_required") : "unauthenticated",
+      authState: u ? "authenticated" : "unauthenticated",
     });
   },
 
   setFallbackUserForDev: async (mockUser: User) => {
     set({ authState: "authenticating", user: mockUser });
     const { profile, privateAccount } = await PlayerProfileService.getOrCreateProfile(mockUser, null);
-    const verified = Boolean(mockUser.phoneNumber);
     set({
       user: mockUser,
       profile,
       privateAccount,
-      authState: verified ? "authenticated" : "phone_verification_required",
-      isPhoneVerified: verified,
-      phoneNumber: mockUser.phoneNumber ?? null,
+      authState: "authenticated",
       error: null,
       initialized: true,
     });

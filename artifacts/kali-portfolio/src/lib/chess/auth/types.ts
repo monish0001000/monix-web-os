@@ -128,7 +128,6 @@ export interface UsernameReservation {
 export type AuthState =
   | "unauthenticated"
   | "authenticating"
-  | "phone_verification_required"
   | "authenticated"
   | "error";
 

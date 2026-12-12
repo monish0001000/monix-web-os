@@ -64,7 +64,7 @@ function AppInner() {
   const themeAccent = useOSStore((s) => s.themeAccent);
 
   const { user, authState, initialized, initialize } = useChessAuth();
-  const isFullyVerified = Boolean(user && user.phoneNumber && authState === "authenticated");
+  const isFullyVerified = Boolean(user && authState === "authenticated");
 
   useEffect(() => {
     const unsub = initialize();

@@ -6,9 +6,6 @@
 
 import {
   GoogleAuthProvider,
-  RecaptchaVerifier,
-  linkWithPhoneNumber,
-  reauthenticateWithPopup,
   signInWithPopup,
   signInWithRedirect,
   getRedirectResult,
@@ -18,38 +15,8 @@ import {
   browserLocalPersistence,
   setPersistence,
   type Auth,
-  type ConfirmationResult,
   type User,
 } from "firebase/auth";
-
-export interface CountryDialCode {
-  code: string;
-  dial: string;
-  name: string;
-  flag: string;
-}
-
-export const COUNTRY_CODES: CountryDialCode[] = [
-  { code: "IN", dial: "+91", name: "India", flag: "IN" },
-  { code: "US", dial: "+1", name: "United States", flag: "US" },
-  { code: "GB", dial: "+44", name: "United Kingdom", flag: "GB" },
-  { code: "AU", dial: "+61", name: "Australia", flag: "AU" },
-  { code: "SG", dial: "+65", name: "Singapore", flag: "SG" },
-  { code: "AE", dial: "+971", name: "UAE", flag: "AE" },
-  { code: "DE", dial: "+49", name: "Germany", flag: "DE" },
-  { code: "FR", dial: "+33", name: "France", flag: "FR" },
-  { code: "JP", dial: "+81", name: "Japan", flag: "JP" },
-  { code: "CA", dial: "+1", name: "Canada", flag: "CA" },
-];
-
-export function formatE164Phone(dialCode: string, nationalNumber: string): string | null {
-  const cleanDial = dialCode.trim().startsWith("+")
-    ? "+" + dialCode.replace(/\D/g, "")
-    : "+" + dialCode.replace(/\D/g, "");
-  const cleanDigits = nationalNumber.replace(/\D/g, "").replace(/^0+/, "");
-  const full = `${cleanDial}${cleanDigits}`;
-  return /^\+[1-9]\d{6,14}$/.test(full) ? full : null;
-}
 import { getChessFirebase } from "../firebase";
 import { PlayerProfileService } from "./playerProfileService";
 import {
@@ -105,72 +72,14 @@ export function mapFirebaseAuthError(error: unknown): AuthErrorInfo {
       case "auth/operation-not-allowed":
         return {
           code,
-          message: "Phone sign-in is not enabled in Firebase Console (Sign-in method → Phone).",
+          message: "Google sign-in is not enabled in Firebase Console (Sign-in method → Google).",
           recoverable: false,
-          rawError: error,
-        };
-      case "auth/billing-not-enabled":
-        return {
-          code,
-          message: "SMS delivery requires Firebase Blaze billing or a Console test phone number.",
-          recoverable: false,
-          rawError: error,
-        };
-      case "auth/invalid-phone-number":
-      case "auth/missing-phone-number":
-        return {
-          code,
-          message: "Please enter a valid mobile number.",
-          recoverable: true,
-          rawError: error,
-        };
-      case "auth/invalid-verification-code":
-        return {
-          code,
-          message: "Invalid OTP code. Please try again.",
-          recoverable: true,
-          rawError: error,
-        };
-      case "auth/code-expired":
-        return {
-          code,
-          message: "OTP expired. Please request a new code.",
-          recoverable: true,
           rawError: error,
         };
       case "auth/too-many-requests":
-      case "auth/quota-exceeded":
         return {
           code,
-          message: "Too many attempts. Please wait before trying again.",
-          recoverable: true,
-          rawError: error,
-        };
-      case "auth/captcha-check-failed":
-        return {
-          code,
-          message: "Verification check failed. Please retry.",
-          recoverable: true,
-          rawError: error,
-        };
-      case "auth/credential-already-in-use":
-        return {
-          code,
-          message: "This mobile number is already linked to another account.",
-          recoverable: true,
-          rawError: error,
-        };
-      case "auth/provider-already-linked":
-        return {
-          code,
-          message: "A mobile number is already linked to this Google account.",
-          recoverable: true,
-          rawError: error,
-        };
-      case "auth/requires-recent-login":
-        return {
-          code,
-          message: "Please re-authenticate with Google before linking your mobile number.",
+          message: "Too many sign-in attempts. Please wait before trying again.",
           recoverable: true,
           rawError: error,
         };
@@ -248,8 +157,6 @@ export interface AuthSessionData {
 export class ChessAuthService {
   private static persistenceConfigured = false;
   private static activePresenceUid: string | null = null;
-  private static cachedRecaptcha: RecaptchaVerifier | null = null;
-  private static cachedRecaptchaContainer: string | HTMLElement | null = null;
 
   /**
    * Configures browserLocalPersistence so sign-in state survives browser reloads,
@@ -274,7 +181,6 @@ export class ChessAuthService {
     profile: ChessPlayerProfile | null;
     privateAccount: ChessPrivateAccount | null;
     redirected?: boolean;
-    phoneVerificationRequired?: boolean;
   }> {
     const { auth, isConfigured } = getChessFirebase();
 
@@ -293,21 +199,12 @@ export class ChessAuthService {
       const credential = await signInWithPopup(auth, provider);
       const user = credential.user;
 
-      if (!user.phoneNumber) {
-        return {
-          user,
-          profile: null,
-          privateAccount: null,
-          phoneVerificationRequired: true,
-        };
-      }
-
       this.activePresenceUid = user.uid;
 
       // Recover or initialize persistent profile without corrupting existing stats
       const { profile, privateAccount } = await PlayerProfileService.getOrCreateProfile(user);
 
-      return { user, profile, privateAccount, phoneVerificationRequired: false };
+      return { user, profile, privateAccount };
     } catch (err) {
       const code =
         typeof err === "object" && err !== null && "code" in err
@@ -323,89 +220,6 @@ export class ChessAuthService {
       }
       const mapped = mapFirebaseAuthError(err);
       throw mapped;
-    }
-  }
-
-  static async reauthenticateWithGoogle(): Promise<User> {
-    const { auth, isConfigured } = getChessFirebase();
-    if (!auth || !isConfigured || !auth.currentUser) {
-      throw mapFirebaseAuthError({ code: "auth/not-configured" });
-    }
-    const provider = new GoogleAuthProvider();
-    provider.setCustomParameters({ prompt: "select_account" });
-    try {
-      const res = await reauthenticateWithPopup(auth.currentUser, provider);
-      return res.user;
-    } catch (err) {
-      throw mapFirebaseAuthError(err);
-    }
-  }
-
-  static clearRecaptchaVerifier(): void {
-    if (this.cachedRecaptcha) {
-      try {
-        this.cachedRecaptcha.clear();
-      } catch {}
-      this.cachedRecaptcha = null;
-      this.cachedRecaptchaContainer = null;
-    }
-  }
-
-  static createRecaptchaVerifier(containerOrId: string | HTMLElement): RecaptchaVerifier {
-    const { auth, isConfigured } = getChessFirebase();
-    if (!auth || !isConfigured) {
-      throw mapFirebaseAuthError({ code: "auth/not-configured" });
-    }
-    if (this.cachedRecaptcha && this.cachedRecaptchaContainer === containerOrId) {
-      return this.cachedRecaptcha;
-    }
-    this.clearRecaptchaVerifier();
-    const verifier = new RecaptchaVerifier(auth, containerOrId, { size: "invisible" });
-    this.cachedRecaptcha = verifier;
-    this.cachedRecaptchaContainer = containerOrId;
-    return verifier;
-  }
-
-  static async sendPhoneVerificationOtp(
-    phoneE164: string,
-    verifier: RecaptchaVerifier
-  ): Promise<ConfirmationResult> {
-    const { auth, isConfigured } = getChessFirebase();
-    if (!auth || !isConfigured || !auth.currentUser) {
-      throw mapFirebaseAuthError({
-        code: "auth/not-configured",
-        message: "Sign in with Google first.",
-      });
-    }
-    try {
-      return await linkWithPhoneNumber(auth.currentUser, phoneE164, verifier);
-    } catch (err) {
-      this.clearRecaptchaVerifier();
-      throw mapFirebaseAuthError(err);
-    }
-  }
-
-  static async verifyAndLinkPhoneOtp(
-    confirmationResult: ConfirmationResult,
-    otpCode: string
-  ): Promise<{
-    user: User;
-    profile: ChessPlayerProfile;
-    privateAccount: ChessPrivateAccount;
-  }> {
-    const { auth } = getChessFirebase();
-    try {
-      const cred = await confirmationResult.confirm(otpCode.trim());
-      const user = cred.user;
-      await user.getIdToken(true);
-      if (auth?.currentUser) {
-        await auth.currentUser.reload();
-      }
-      this.activePresenceUid = user.uid;
-      const { profile, privateAccount } = await PlayerProfileService.getOrCreateProfile(user);
-      return { user, profile, privateAccount };
-    } catch (err) {
-      throw mapFirebaseAuthError(err);
     }
   }
 
@@ -484,18 +298,6 @@ export class ChessAuthService {
           profile: null,
           privateAccount: null,
           state: "unauthenticated",
-          error: null,
-        });
-        return;
-      }
-
-      if (!user.phoneNumber) {
-        this.activePresenceUid = null;
-        callback({
-          user,
-          profile: null,
-          privateAccount: null,
-          state: "phone_verification_required",
           error: null,
         });
         return;
