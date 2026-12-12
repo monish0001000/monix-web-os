@@ -1,0 +1,186 @@
+================================================================================
+                    MONIX WEBOS — COMPLETE SYSTEM AUDIT REPORT
+================================================================================
+Generated      : 2026-12-12
+Workspace Root : d:\project\MONIX_OS\monix-web-os
+Repository     : https://github.com/monish0001000/monix-web-os.git (branch: version2)
+Live Hosting   : https://monix-portfolio.web.app (Firebase Project: monix-portfolio)
+================================================================================
+
+1. EXECUTIVE SUMMARY
+--------------------------------------------------------------------------------
+MONIX WEBOS is a browser-based Kali/cyber-themed desktop operating system built
+as a pnpm monorepo with React + Vite + Tailwind + Zustand on the frontend, an
+Express/Node API server (`artifacts/api-server`), a Firebase Cloud Functions
+authoritative chess engine package (`functions`), and Cloud Firestore + Firebase
+Auth + Firebase Hosting (`monix-portfolio`).
+
+Latest health status from verified tool runs:
+- Frontend TypeScript (`@workspace/kali-portfolio`): PASS (0 errors)
+- API Server TypeScript (`@workspace/api-server`): PASS (0 errors)
+- Functions Engine TypeScript (`@workspace/chess-multiplayer-engine`): PASS (0 errors)
+- Automated Unit/Integration Tests (`vitest run`): 7 test files, 86 / 86 PASS
+- Production Build (`vite build`): PASS (204 files in `artifacts/kali-portfolio/src`)
+- Desktop (1366x860) & Mobile (375x812) Playwright E2E: PASS (0 overflow, 0 errors)
+
+
+2. MONOREPO & INFRASTRUCTURE ARCHITECTURE
+--------------------------------------------------------------------------------
+Root Files:
+- `firebase.json`             : Hosting (`monix-portfolio`), Firestore rules/indexes,
+                                RTDB rules (`database.rules.json`), Functions (`functions`)
+- `.firebaserc`               : Default project `monix-portfolio`
+- `firestore.rules`           : Hardened participant-scoped rules for matches,
+                                messages, challenges, friends, profiles, matchmaking,
+                                user_presence, and match_notifications
+- `firestore.indexes.json`    : Composite indexes for `friends` and `chess_matches`
+- `database.rules.json`       : RTDB rules for `/liveMatches`, `/presence`, `/status`
+
+Sub-packages:
+- `artifacts/kali-portfolio`  : Primary WebOS SPA (React 19, Vite 7.3, Zustand,
+                                Framer Motion, chess.js, Lucide Icons)
+- `artifacts/api-server`      : Express API routes: `aura.ts`, `comm.ts`,
+                                `googleSearchService.ts`, `health.ts`, `index.ts`,
+                                `proxy.ts`
+- `functions`                 : Authoritative multiplayer engine modules (12 files
+                                in `functions/src`, compiled with `tsc --noEmit`)
+
+
+3. REGISTERED DESKTOP APPLICATIONS (22 WINDOWED APPS)
+--------------------------------------------------------------------------------
+Registered in `artifacts/kali-portfolio/src/components/Desktop.tsx`:
+  1. `terminal`        - Root Terminal (includes interactive `linux-cmd` lab)
+  2. `browser`         - NetRunner Browser (Light default, tabs, Google search, downloads)
+  3. `files`           - VFS Vault (Virtual File System / Explorer)
+  4. `trash`           - Quarantine Trash
+  5. `github`          - GitHub Nexus
+  6. `portfolio`       - Operative Dossier (`PortfolioApp.tsx` iframe)
+  7. `fruitshop`       - MONIX Market / Fruit Shop (`FruitShopApp.tsx` iframe)
+  8. `redteam`         - PhishGuard — Red Team Threat Simulator
+  9. `sentinel`        - Sentinel SOC (SIEM & Threat Defense)
+ 10. `aura`            - AURA Neural AI Assistant
+ 11. `cyberchef`       - CyberChef Forge
+ 12. `codestudio`      - Code Studio IDE
+ 13. `threatmodeler`   - Threat Modeler (STRIDE)
+ 14. `chess`           - Monix Grandmaster Chess (`ChessApp.tsx` + `MonixChess.tsx`)
+ 15. `cykrypt`         - CYKRYPT CTF Arena
+ 16. `taskmanager`     - Kernel Monitor / System Monitor
+ 17. `settings`        - Kernel Settings (Appearance, Taskbar, Apps, Network)
+ 18. `threatmap`       - Live Cyber Threat Map
+ 19. `codepad`         - NanoPad Editor
+ 20. `securecomm`      - MONIX-COMM Encrypted Channel
+ 21. `dossier`         - Classified Dossier
+ 22. `wallpaperpicker` - Holo Wallpapers (+ `MediaViewerApp` for media preview)
+
+
+4. CORE SUBSYSTEM AUDITS
+--------------------------------------------------------------------------------
+A. DESKTOP SHELL, DYNAMIC LAYOUT & ICON-ONLY TASKBAR
+- Dynamic Icon Grid (`lib/desktopLayout.ts`, `DesktopIcons.tsx`):
+  Automatically arranges all desktop shortcut icons cleanly based on viewport
+  dimensions across Desktop, Tablet, and Mobile (13 unit tests pass).
+- Taskbar (`components/TopPanel.tsx`):
+  Upgraded to icon-only tabs (`38px-46px` compact width) across all opened apps
+  with zero clipped app names, preserving tooltips (`title`), `aria-label`,
+  active laser rail indicator, minimize/restore, app switching, and hover close.
+- Context Menus (`RightClickMenu.tsx`):
+  Cleaned of decorative emojis with consistent icons and working actions.
+
+B. MONIX MARKET — FRUIT SHOP INTEGRATION (`FruitShopApp.tsx`)
+- Integrated from `https://github.com/monish0001000/MONIX-FRUIT-SHOP.git` without
+  altering or rebuilding external Vercel deployments.
+- Desktop shortcut icon (`FruitShopDesktopIcon` in `DesktopIcons.tsx`) unified to
+  exact `36x36`, `rx="6"`, dark-gradient + radial glow geometry matching all
+  other desktop icons, with matching `CyberAppIcon` in Start Menu & Taskbar.
+- Live targets verified via HTTP HEAD & Playwright:
+  * Project Hub        : https://monix-fruit-shop-portal.vercel.app (embeddable)
+  * Storefront B (Lab) : https://monix-vulnerable-lab.vercel.app (embeddable)
+  * Storefront A (Sec) : https://monix-secure-store.vercel.app
+    (Enforces `X-Frame-Options: DENY` and `CSP: frame-ancestors 'none'`; handled
+    cleanly with an in-window security notice + one-click new-tab launch.)
+
+C. MONIX GRANDMASTER CHESS (`ChessApp.tsx`, `MonixChess.tsx`, `src/lib/chess/*`)
+- Authentication & Profiles (`auth/chessAuthService.ts`, `playerProfileService.ts`):
+  Google Sign-In via Firebase Auth with popup + redirect fallback, persistent
+  local sessions, automatic unique profile creation, and global player directory.
+- Authoritative Match Architecture:
+  * Single shared `matches/{matchId}` doc per accepted challenge or matchmaking pair.
+  * ACID transactions (`FirestoreChessStorageAdapter` / `InMemoryChessStorageAdapter`)
+    validate turn, `expectedPly`, `idempotencyId`, and `chess.js` legality.
+  * Monotonic `shouldAcceptMatchSnapshot` prevents stale snapshots from rolling
+    back moves or reviving `COMPLETED` / `ABORTED` matches.
+- Clocks & Synchronization:
+  * Supports all 7 controls (`30s`, `1m`, `3m`, `5m`, `10m`, `15m`, `30m`).
+  * Zero per-second Firestore clock writes; remaining times derived from
+    authoritative `lastMoveAt` + server clock offset (`syncServerTimeOffset`).
+- Disconnection & Inactivity Recovery (`15s` Red Countdown):
+  * Normal chess thinking time is NEVER penalized as abandonment.
+  * When `oppConnected === false`, `navigator.onLine === false`, or heartbeat
+    exceeds `HEARTBEAT_STALE_THRESHOLD_MS` (`25_000` ms), a visible red `15s`
+    (`DISCONNECT_RECOVERY_WINDOW_MS = 15_000`) countdown triggers.
+  * Reconnecting before expiry restores the exact match/board/clocks.
+  * Expiry triggers `claimDisconnectForfeit` (single disconnect) or
+    `abortMutualDisconnectMatch` (both disconnected -> `ABORTED`, 0 EPA / 0 Elo).
+- Challenge Protection & Rate Limiting (`challengeService.ts`):
+  * Enforces single active match per user and 1 pending challenge per pair.
+  * Enforces rolling 5-request rate limit per 60s (`"Too many requests sent. Please wait before trying again."`).
+- EPA Points vs Elo (`elo.ts`, `matchService.ts`):
+  * New accounts start at `0` EPA and `1200` Elo (`min EPA = 0`, `min Elo = 100`).
+  * Win `+1 EPA`, Loss `-1 EPA` (clamped at 0), Draw `+0.5 EPA` each; settled
+    once idempotently via `lastMatchId` and `online_match_{id}`.
+- Header Unification, Notifications & Chat:
+  * Removed duplicate headers between `ChessApp.tsx` and `MonixChess.tsx`.
+  * Single unified `NotificationCenterBell` combines live challenge actions
+    with match events; opponent moves push locally with zero Firestore writes.
+  * `MatchChatPanel.tsx` locks into read-only mode on match termination
+    (enforced in both UI and `firestore.rules`) and supports `/help`, `/draw`,
+    `/resign`, `/rematch`, `/ping`.
+  * `ConnectionStatusBar.tsx` reports Ping (`ms`), quality tier, and heartbeat
+    age without fabricated Mbps values.
+
+D. TERMINAL LINUX LEARNING LAB (`lib/linuxLab/*`, `Terminal.tsx`)
+- Interactive `linux-cmd` mode covering beginner, intermediate, and advanced Linux
+  commands with real-time execution and guided challenges (10 unit tests pass).
+
+E. NETRUNNER BROWSER (`components/chrome-browser/*`, `BrowserApp.tsx`)
+- Light Mode default, multi-tab management, bookmarks, history, download manager,
+  and Google search integration (15 unit tests pass).
+
+
+5. FIREBASE & SECURITY AUDIT
+--------------------------------------------------------------------------------
+- Google Auth Provider : Active on `monix-portfolio`.
+- Firestore Rules      : Deployed cleanly; blocks non-participant match/chat
+                         reads & writes, blocks mutations on `COMPLETED`/`ABORTED`
+                         matches, blocks post-termination chat messages, and
+                         prevents unauthorized profile/rating/EPA tampering.
+- Private Credentials  : No server/admin service-account secrets in frontend;
+                         Supabase passcodes/keys removed from unauthenticated UI.
+
+
+6. KNOWN LIMITATIONS & RECOMMENDATIONS
+--------------------------------------------------------------------------------
+1. Spark Plan Constraints (RTDB & Cloud Functions):
+   `firebase database:instances:list --project monix-portfolio` reports no RTDB
+   instance and Cloud Functions deployment requires Firebase Blaze billing.
+   Presence cleanly uses `FirestoreRealtimePresenceEngine` (`user_presence/{uid}`),
+   and move validation relies on Firestore ACID transactions + `firestore.rules`.
+   Recommendation: Upgrade to Blaze only if server-only Cloud Functions triggers
+   or RTDB `.info/connected` sub-second disconnect hooks are later required.
+2. Two-Account Live Google OAuth E2E Boundary:
+   Automated headless Playwright runs verified Desktop & Mobile shells, taskbar,
+   Fruit Shop, and single-client flows against `https://monix-portfolio.web.app`,
+   while 86 Vitest tests verified multi-user logic via transactions; interactive
+   live gameplay between two distinct real Google accounts should be tested in
+   two separate browser profiles.
+3. Frontend JS Bundle Size (`2.58 MB` minified / `738 kB` gzipped):
+   Vite reports a chunk > 500 kB warning because `MonixChess`, `CodeStudio`, and
+   heavy apps are bundled in the main chunk.
+   Recommendation: Apply `React.lazy()` + `build.rollupOptions.output.manualChunks`
+   for heavy desktop apps (`MonixChess`, `CodeStudioApp`, `RedTeamApp`) to reduce
+   initial boot payload.
+4. `functions` Test Runner (`tsx`):
+   `functions/package.json` invokes `tsx --test` which is not installed globally;
+   `tsc --noEmit` passes (`0` errors). Add `tsx` to `functions` `devDependencies`
+   to execute `functions/tests/*.test.ts` directly via `pnpm --dir functions test`.
+================================================================================

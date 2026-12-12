@@ -500,22 +500,28 @@ function RedTeamDesktopIcon() {
 
 function FruitShopDesktopIcon() {
   return (
-    <svg viewBox="0 0 36 36" className="w-full h-full drop-shadow-[0_2px_8px_rgba(251,146,60,0.45)]">
+    <svg viewBox="0 0 36 36" width="36" height="36" fill="none">
       <defs>
-        <linearGradient id="fruitShopBg" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#1f140a" />
-          <stop offset="100%" stopColor="#0f0a05" />
+        <linearGradient id="fruitShopBg" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#261306" />
+          <stop offset="100%" stopColor="#0f0702" />
         </linearGradient>
-        <linearGradient id="fruitShopOrange" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#fb923c" />
+        <radialGradient id="fruitShopGlow" cx="50%" cy="50%" r="55%">
+          <stop offset="0%" stopColor="#fb923c" stopOpacity="0.45" />
+          <stop offset="100%" stopColor="#fb923c" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id="fruitShopOrange" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#fdba74" />
+          <stop offset="55%" stopColor="#fb923c" />
           <stop offset="100%" stopColor="#ea580c" />
         </linearGradient>
       </defs>
-      <rect x="2" y="2" width="32" height="32" rx="7" fill="url(#fruitShopBg)" stroke="#fb923c" strokeOpacity="0.65" strokeWidth="1.2" />
-      <circle cx="18" cy="20" r="8.5" fill="url(#fruitShopOrange)" />
-      <path d="M18 11.5 C18 8.5, 22.5 7, 25 8.5 C23 11.5, 20 12, 18 11.5 Z" fill="#22c55e" />
-      <path d="M18 11.5 L18 8" stroke="#854d0e" strokeWidth="1.4" strokeLinecap="round" />
-      <circle cx="15" cy="17.5" r="1.4" fill="#fed7aa" opacity="0.6" />
+      <rect width="36" height="36" rx="6" fill="url(#fruitShopBg)" stroke="#7c2d12" strokeWidth="0.8" />
+      <circle cx="18" cy="18" r="13" fill="url(#fruitShopGlow)" opacity="0.4" />
+      <circle cx="18" cy="20" r="8.2" fill="url(#fruitShopOrange)" stroke="#fed7aa" strokeWidth="0.7" strokeOpacity="0.6" />
+      <path d="M18 11.8 C18 8.6, 22.8 7.2, 25.2 8.8 C23.2 11.6, 20.2 12.2, 18 11.8 Z" fill="#22c55e" stroke="#4ade80" strokeWidth="0.5" />
+      <path d="M18 11.8 L18 7.8" stroke="#a16207" strokeWidth="1.4" strokeLinecap="round" />
+      <circle cx="14.8" cy="17.4" r="1.4" fill="#fff7ed" opacity="0.55" />
     </svg>
   );
 }
