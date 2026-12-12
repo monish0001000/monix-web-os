@@ -124,9 +124,9 @@ function AppInner() {
         {phase === "desktop" && isFullyVerified && (
           <motion.div
             key="desktop"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ duration: 0.5 }}
+            initial={{ opacity: 0, scale: 0.985, filter: "blur(6px)" }}
+            animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
+            transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
             className="flex-1 w-full relative overflow-hidden"
           >
             {/* Desktop — blurred when locked, display-filtered by settings */}

@@ -105,16 +105,14 @@ export function mapFirebaseAuthError(error: unknown): AuthErrorInfo {
       case "auth/operation-not-allowed":
         return {
           code,
-          message:
-            "This sign-in provider is not enabled in Firebase Console → Authentication → Sign-in method (enable Google and Phone).",
+          message: "Phone sign-in is not enabled in Firebase Console (Sign-in method → Phone).",
           recoverable: false,
           rawError: error,
         };
       case "auth/billing-not-enabled":
         return {
           code,
-          message:
-            "Firebase Phone Authentication SMS delivery requires Blaze billing or a configured Firebase Test Phone Number in Firebase Console.",
+          message: "SMS delivery requires Firebase Blaze billing or a Console test phone number.",
           recoverable: false,
           rawError: error,
         };
@@ -122,21 +120,21 @@ export function mapFirebaseAuthError(error: unknown): AuthErrorInfo {
       case "auth/missing-phone-number":
         return {
           code,
-          message: "Please enter a valid mobile number with country code (e.g. +91 9876543210).",
+          message: "Please enter a valid mobile number.",
           recoverable: true,
           rawError: error,
         };
       case "auth/invalid-verification-code":
         return {
           code,
-          message: "Invalid OTP code. Please check the 6-digit code and try again.",
+          message: "Invalid OTP code. Please try again.",
           recoverable: true,
           rawError: error,
         };
       case "auth/code-expired":
         return {
           code,
-          message: "Verification code expired. Please request a new OTP.",
+          message: "OTP expired. Please request a new code.",
           recoverable: true,
           rawError: error,
         };
@@ -144,22 +142,21 @@ export function mapFirebaseAuthError(error: unknown): AuthErrorInfo {
       case "auth/quota-exceeded":
         return {
           code,
-          message: "Too many OTP requests sent. Please wait before trying again.",
+          message: "Too many attempts. Please wait before trying again.",
           recoverable: true,
           rawError: error,
         };
       case "auth/captcha-check-failed":
         return {
           code,
-          message: "reCAPTCHA verification failed or expired. Please retry.",
+          message: "Verification check failed. Please retry.",
           recoverable: true,
           rawError: error,
         };
       case "auth/credential-already-in-use":
         return {
           code,
-          message:
-            "This mobile number is already linked to another MONIX account. Use a different mobile number or switch Google accounts.",
+          message: "This mobile number is already linked to another account.",
           recoverable: true,
           rawError: error,
         };
@@ -251,6 +248,8 @@ export interface AuthSessionData {
 export class ChessAuthService {
   private static persistenceConfigured = false;
   private static activePresenceUid: string | null = null;
+  private static cachedRecaptcha: RecaptchaVerifier | null = null;
+  private static cachedRecaptchaContainer: string | HTMLElement | null = null;
 
   /**
    * Configures browserLocalPersistence so sign-in state survives browser reloads,
@@ -342,12 +341,29 @@ export class ChessAuthService {
     }
   }
 
+  static clearRecaptchaVerifier(): void {
+    if (this.cachedRecaptcha) {
+      try {
+        this.cachedRecaptcha.clear();
+      } catch {}
+      this.cachedRecaptcha = null;
+      this.cachedRecaptchaContainer = null;
+    }
+  }
+
   static createRecaptchaVerifier(containerOrId: string | HTMLElement): RecaptchaVerifier {
     const { auth, isConfigured } = getChessFirebase();
     if (!auth || !isConfigured) {
       throw mapFirebaseAuthError({ code: "auth/not-configured" });
     }
-    return new RecaptchaVerifier(auth, containerOrId, { size: "invisible" });
+    if (this.cachedRecaptcha && this.cachedRecaptchaContainer === containerOrId) {
+      return this.cachedRecaptcha;
+    }
+    this.clearRecaptchaVerifier();
+    const verifier = new RecaptchaVerifier(auth, containerOrId, { size: "invisible" });
+    this.cachedRecaptcha = verifier;
+    this.cachedRecaptchaContainer = containerOrId;
+    return verifier;
   }
 
   static async sendPhoneVerificationOtp(
@@ -358,12 +374,13 @@ export class ChessAuthService {
     if (!auth || !isConfigured || !auth.currentUser) {
       throw mapFirebaseAuthError({
         code: "auth/not-configured",
-        message: "Sign in with Google first before verifying a mobile number.",
+        message: "Sign in with Google first.",
       });
     }
     try {
       return await linkWithPhoneNumber(auth.currentUser, phoneE164, verifier);
     } catch (err) {
+      this.clearRecaptchaVerifier();
       throw mapFirebaseAuthError(err);
     }
   }

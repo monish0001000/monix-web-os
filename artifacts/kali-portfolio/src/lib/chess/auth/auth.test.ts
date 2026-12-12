@@ -414,7 +414,7 @@ describe("MONIX Chess Authentication & Player Identity", () => {
     expect(mapFirebaseAuthError({ code: "auth/invalid-verification-code" }).message).toContain("Invalid OTP");
     expect(mapFirebaseAuthError({ code: "auth/code-expired" }).message).toContain("expired");
     expect(mapFirebaseAuthError({ code: "auth/credential-already-in-use" }).message).toContain(
-      "already linked to another MONIX account"
+      "already linked to another account"
     );
     expect(mapFirebaseAuthError({ code: "auth/billing-not-enabled" }).message).toContain("Blaze billing");
     expect(mapFirebaseAuthError({ code: "auth/requires-recent-login" }).message).toContain("re-authenticate");
