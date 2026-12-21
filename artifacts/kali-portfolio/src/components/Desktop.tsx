@@ -1,50 +1,35 @@
-import { useState, useRef, useEffect, useCallback, lazy, Suspense } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import TopPanel from "./TopPanel";
 import DesktopIcons from "./DesktopIcons";
+import Terminal from "./Terminal";
+import FileExplorer from "./FileExplorer";
+import Trash from "./Trash";
+import GitHubApp from "./GitHubApp";
+import PortfolioApp from "./PortfolioApp";
+import FruitShopApp from "./FruitShopApp";
+import BrowserApp from "./BrowserApp";
+import WallpaperPicker from "./WallpaperPicker";
+import SentinelApp from "./SentinelApp";
+import AuraApp from "./AuraApp";
+import CyberChefApp from "./CyberChefApp";
+import CodeStudioApp from "./CodeStudioApp";
+import ThreatModelerApp from "./ThreatModelerApp";
+import ChessApp from "./ChessApp";
+import CykryptApp from "./CykryptApp";
+import TaskManagerApp from "./TaskManagerApp";
+import SettingsApp from "./SettingsApp";
+import ThreatMapApp from "./ThreatMapApp";
+import CodePadApp from "./CodePadApp";
+import SecureCommApp from "./SecureCommApp";
+import DossierApp from "./DossierApp";
+import RedTeamApp from "./RedTeamApp";
+import HeartLikeApp from "./HeartLikeApp";
 import RightClickMenu from "./RightClickMenu";
 import { playClickSound, playCloseSound } from "@/utils/SoundEngine";
-import type { MediaType } from "./MediaViewerApp";
+import MediaViewerApp, { type MediaType } from "./MediaViewerApp";
 import { useOSStore } from "@/lib/store";
-import { useChessAuth } from "@/lib/chess/auth/useChessAuth";
-import { loadUnifiedOSMemory, scheduleSaveUnifiedOSMemory } from "@/lib/osMemoryService";
 import AuraBall from "@/components/ui/AuraBall";
-
-const Terminal        = lazy(() => import("./Terminal"));
-const FileExplorer    = lazy(() => import("./FileExplorer"));
-const Trash           = lazy(() => import("./Trash"));
-const GitHubApp       = lazy(() => import("./GitHubApp"));
-const PortfolioApp    = lazy(() => import("./PortfolioApp"));
-const FruitShopApp    = lazy(() => import("./FruitShopApp"));
-const BrowserApp      = lazy(() => import("./BrowserApp"));
-const WallpaperPicker = lazy(() => import("./WallpaperPicker"));
-const SentinelApp     = lazy(() => import("./SentinelApp"));
-const AuraApp         = lazy(() => import("./AuraApp"));
-const CyberChefApp    = lazy(() => import("./CyberChefApp"));
-const CodeStudioApp   = lazy(() => import("./CodeStudioApp"));
-const ThreatModelerApp = lazy(() => import("./ThreatModelerApp"));
-const ChessApp        = lazy(() => import("./ChessApp"));
-const CykryptApp      = lazy(() => import("./CykryptApp"));
-const TaskManagerApp  = lazy(() => import("./TaskManagerApp"));
-const SettingsApp     = lazy(() => import("./SettingsApp"));
-const ThreatMapApp    = lazy(() => import("./ThreatMapApp"));
-const CodePadApp      = lazy(() => import("./CodePadApp"));
-const SecureCommApp   = lazy(() => import("./SecureCommApp"));
-const DossierApp      = lazy(() => import("./DossierApp"));
-const RedTeamApp      = lazy(() => import("./RedTeamApp"));
-const HeartLikeApp    = lazy(() => import("./HeartLikeApp"));
-const AuraForgeApp    = lazy(() => import("./AuraForgeApp"));
-const MediaViewerApp  = lazy(() => import("./MediaViewerApp"));
-
-function AppWindowFallback() {
-  return (
-    <div className="fixed inset-0 pointer-events-none flex items-center justify-center z-50">
-      <div className="px-3.5 py-2 rounded-xl bg-[#0a101d]/90 border border-cyan-400/25 text-xs font-mono text-cyan-300 shadow-lg">
-        Loading module...
-      </div>
-    </div>
-  );
-}
 
 // ── Process info registry ─────────────────────────────────────────────────────
 const PROCESS_INFO: Record<string, { name: string; icon: string }> = {
@@ -56,7 +41,6 @@ const PROCESS_INFO: Record<string, { name: string; icon: string }> = {
   portfolio:       { name: "Operative Dossier", icon: "portfolio" },
   fruitshop:       { name: "MONIX Market",      icon: "fruitshop" },
   heartlike:       { name: "Like MONIX OS",     icon: "heartlike" },
-  auraforge:       { name: "AURA Forge",        icon: "auraforge" },
   browser:         { name: "NetRunner Browser", icon: "browser" },
   wallpaperpicker: { name: "Holo Wallpapers",   icon: "wallpaperpicker" },
   sentinel:        { name: "Sentinel SOC",      icon: "sentinel" },
@@ -82,7 +66,6 @@ export interface WindowEntry {
   id: string;
   minimized: boolean;
   zIndex: number;
-  workspace?: number;
   props?: Record<string, string>;
 }
 
@@ -95,7 +78,6 @@ const WINDOW_LABELS: Record<string, string> = {
   portfolio:       "Portfolio",
   fruitshop:       "MONIX Market — Fruit Shop",
   heartlike:       "Like MONIX OS",
-  auraforge:       "AURA Forge — Generative App Canvas",
   browser:         "Web Browser",
   wallpaperpicker: "Wallpaper Picker",
   sentinel:        "Sentinel SOC",
@@ -130,7 +112,6 @@ export default function Desktop() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [arrangeVersion, setArrangeVersion] = useState(0);
   const [showGamesTip, setShowGamesTip] = useState(false);
-  const [showTryAuraTip, setShowTryAuraTip] = useState(false);
   const [selectionBox, setSelectionBox] = useState<SelectionBox>({
     startX: 0, startY: 0, endX: 0, endY: 0, isVisible: false,
   });
@@ -138,16 +119,6 @@ export default function Desktop() {
   const nextZ = useRef(20);
   const desktopRef = useRef<HTMLDivElement>(null);
   const isDraggingSelection = useRef(false);
-
-  const activeWorkspace = useOSStore((s) => s.activeWorkspace);
-  const setActiveWorkspace = useOSStore((s) => s.setActiveWorkspace);
-  const forgeApps = useOSStore((s) => s.forgeApps);
-  const setForgeApps = useOSStore((s) => s.setForgeApps);
-  const pinnedWorkflows = useOSStore((s) => s.pinnedWorkflows);
-  const setPinnedWorkflows = useOSStore((s) => s.setPinnedWorkflows);
-  const recentFiles = useOSStore((s) => s.recentFiles);
-  const { user } = useChessAuth();
-  const memoryHydratedRef = useRef(false);
 
   const currentWallpaper = useOSStore((s) => s.currentWallpaper);
   const cursorStyle = useOSStore((s) => s.cursorStyle);
@@ -166,90 +137,6 @@ export default function Desktop() {
   // Stable refs so callbacks never close over stale state
   const handleCloseWindowRef = useRef<(id: string) => void>(() => {});
   const handleOpenWindowRef  = useRef<(id: string) => void>(() => {});
-
-  // Hydrate Unified OS Memory (forge apps, pinned workflows, workspace state)
-  useEffect(() => {
-    let active = true;
-    void loadUnifiedOSMemory(user?.uid).then((mem) => {
-      if (!active) return;
-      memoryHydratedRef.current = true;
-      setForgeApps(mem.forgeApps);
-      setPinnedWorkflows(mem.pinnedWorkflows);
-      if (mem.activeWorkspace >= 1 && mem.activeWorkspace <= 4) {
-        setActiveWorkspace(mem.activeWorkspace);
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, [user?.uid, setForgeApps, setPinnedWorkflows, setActiveWorkspace]);
-
-  useEffect(() => {
-    if (!memoryHydratedRef.current) return;
-    const workspaceWindows: Record<string, string[]> = { "1": [], "2": [], "3": [], "4": [] };
-    for (const w of windows) {
-      const key = String(w.workspace ?? 1);
-      workspaceWindows[key] = [...(workspaceWindows[key] || []), w.id];
-    }
-    scheduleSaveUnifiedOSMemory(
-      {
-        activeWorkspace,
-        workspaceWindows,
-        recentFiles,
-        pinnedWorkflows,
-        aiContext: [],
-        forgeApps,
-        updatedAt: Date.now(),
-      },
-      user?.uid
-    );
-  }, [activeWorkspace, windows, forgeApps, pinnedWorkflows, recentFiles, user?.uid]);
-
-  // Auto-arm Aura AI if mic already granted; otherwise show "Try Aura AI" once
-  useEffect(() => {
-    let active = true;
-    const prompted = typeof localStorage !== "undefined" && localStorage.getItem("monix_aura_mic_prompted") === "1";
-
-    const initMic = async () => {
-      try {
-        if (navigator.permissions?.query) {
-          const status = await navigator.permissions.query({ name: "microphone" as PermissionName });
-          if (!active) return;
-          if (status.state === "granted") {
-            useOSStore.getState().startAuraListening();
-            return;
-          }
-          if (status.state === "prompt" && !prompted) {
-            setShowTryAuraTip(true);
-            return;
-          }
-        }
-      } catch {}
-
-      if (prompted) {
-        useOSStore.getState().startAuraListening();
-      } else if (active) {
-        setShowTryAuraTip(true);
-      }
-    };
-
-    void initMic();
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const handleEnableAuraMic = async () => {
-    try {
-      const stream = await navigator.mediaDevices?.getUserMedia?.({ audio: true });
-      stream?.getTracks().forEach((t) => t.stop());
-    } catch {}
-    try {
-      localStorage.setItem("monix_aura_mic_prompted", "1");
-    } catch {}
-    setShowTryAuraTip(false);
-    useOSStore.getState().startAuraListening();
-  };
 
   // Preload the static VFS once on desktop mount (synchronous — zero UI delay)
   useEffect(() => {
@@ -325,17 +212,10 @@ export default function Desktop() {
     };
     window.addEventListener("monix-open-app", handleOpenApp);
 
-    const handleSwitchWs = (e: Event) => {
-      const ws = (e as CustomEvent<{ workspace?: number }>).detail?.workspace;
-      if (ws) useOSStore.getState().setActiveWorkspace(ws);
-    };
-    window.addEventListener("monix-switch-workspace", handleSwitchWs);
-
     return () => {
       window.removeEventListener("aura-close-all", handleCloseAll);
       window.removeEventListener("aura-type-text", handleTypeText);
       window.removeEventListener("monix-open-app", handleOpenApp);
-      window.removeEventListener("monix-switch-workspace", handleSwitchWs);
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -359,21 +239,17 @@ export default function Desktop() {
       return [...prev, { id, minimized: false, zIndex: z }];
     });
     // Register or un-minimize in process store
-    const info = PROCESS_INFO[id] ?? { name: id.startsWith("forge:") ? "Forged Mini-App" : id, icon: id.startsWith("forge:") ? "auraforge" : "⬜" };
-    const ws = useOSStore.getState().activeWorkspace;
+    const info = PROCESS_INFO[id] ?? { name: id, icon: "⬜" };
     if (isNew) {
-      setWindows((prev) => prev.map((w) => (w.id === id ? { ...w, workspace: ws } : w)));
       registerProcess({
         id,
         name: info.name,
         icon: info.icon,
         pid: genPID(),
-        workspace: ws,
         isMinimized: false,
         launchedAt: Date.now(),
       });
     } else {
-      setWindows((prev) => prev.map((w) => (w.id === id ? { ...w, workspace: w.workspace ?? ws } : w)));
       updateProcessMinimized(id, false);
     }
     setActiveWindow(id);
@@ -521,7 +397,6 @@ export default function Desktop() {
   }));
 
   const getWin = (id: string) => windows.find((w) => w.id === id);
-  const isWinVisible = (w?: WindowEntry) => Boolean(w && !w.minimized && (w.workspace ?? 1) === activeWorkspace);
 
   // Compute selection rect
   const selLeft   = Math.min(selectionBox.startX, selectionBox.endX);
@@ -621,7 +496,6 @@ export default function Desktop() {
 
       {/* App windows — separate layer above icons, never interferes with icon flex layout */}
       <div style={{ position: "absolute", inset: 0, zIndex: 10, pointerEvents: "none" }}>
-      <Suspense fallback={<AppWindowFallback />}>
       <AnimatePresence>
         {getWin("redteam") && (
           <div key="win-redteam" style={{ display: getWin("redteam")!.minimized ? "none" : "contents" }}>
@@ -971,39 +845,8 @@ export default function Desktop() {
           </div>
         )}
 
-        {getWin("auraforge") && (
-          <div key="win-auraforge" style={{ display: isWinVisible(getWin("auraforge")) ? "contents" : "none" }}>
-            <AuraForgeApp
-              key="auraforge"
-              onClose={() => handleCloseWindow("auraforge")}
-              onMinimize={() => handleMinimizeWindow("auraforge")}
-              isActive={activeWindow === "auraforge"}
-              onFocus={() => bringToFront("auraforge")}
-              initialX={getInitialPosition("aura").x}
-              initialY={getInitialPosition("aura").y}
-              zIndex={getWin("auraforge")!.zIndex}
-            />
-          </div>
-        )}
-
-        {windows.filter(w => w.id.startsWith("forge:")).map((win) => (
-          <div key={win.id} style={{ display: isWinVisible(win) ? "contents" : "none" }}>
-            <AuraForgeApp
-              key={win.id}
-              onClose={() => handleCloseWindow(win.id)}
-              onMinimize={() => handleMinimizeWindow(win.id)}
-              isActive={activeWindow === win.id}
-              onFocus={() => bringToFront(win.id)}
-              initialX={getInitialPosition("aura").x}
-              initialY={getInitialPosition("aura").y}
-              zIndex={win.zIndex}
-              forgeAppId={win.id.replace(/^forge:/, "")}
-            />
-          </div>
-        ))}
-
         {windows.filter(w => w.id.startsWith("mediaviewer-")).map((win) => (
-          <div key={win.id} style={{ display: isWinVisible(win) ? "contents" : "none" }}>
+          <div key={win.id} style={{ display: win.minimized ? "none" : "contents" }}>
             <MediaViewerApp
               key={win.id}
               onClose={() => handleCloseWindow(win.id)}
@@ -1020,7 +863,6 @@ export default function Desktop() {
           </div>
         ))}
       </AnimatePresence>
-      </Suspense>
       </div>{/* end windows layer */}
 
       <AnimatePresence>
@@ -1034,76 +876,6 @@ export default function Desktop() {
             onRefresh={handleRefresh}
             onArrangeIcons={() => setArrangeVersion((v) => v + 1)}
           />
-        )}
-      </AnimatePresence>
-
-      {/* First-time "Try Aura AI" compact notification */}
-      <AnimatePresence>
-        {showTryAuraTip && (
-          <motion.div
-            initial={{ opacity: 0, y: 14, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 10, scale: 0.96 }}
-            transition={{ duration: 0.22 }}
-            onClick={() => void handleEnableAuraMic()}
-            style={{
-              position: "fixed",
-              bottom: showGamesTip ? 132 : 62,
-              right: 16,
-              zIndex: 410,
-              cursor: "pointer",
-              background: "rgba(8, 15, 28, 0.92)",
-              backdropFilter: "blur(16px)",
-              WebkitBackdropFilter: "blur(16px)",
-              border: "1px solid rgba(0, 240, 255, 0.35)",
-              borderRadius: 10,
-              padding: "9px 13px",
-              display: "flex",
-              alignItems: "center",
-              gap: 10,
-              boxShadow: "0 8px 28px rgba(0,0,0,0.7)",
-              minWidth: 215,
-              maxWidth: 265,
-            }}
-          >
-            <span
-              style={{
-                width: 24,
-                height: 24,
-                borderRadius: "50%",
-                background: "rgba(0,240,255,0.16)",
-                border: "1px solid rgba(0,240,255,0.45)",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                color: "#00f0ff",
-                fontSize: 12,
-                flexShrink: 0,
-              }}
-            >
-              🎙
-            </span>
-            <div style={{ flex: 1 }}>
-              <div style={{ fontSize: 12, fontWeight: 700, color: "#00f0ff", letterSpacing: "0.02em" }}>
-                Try Aura AI
-              </div>
-              <div style={{ fontSize: 10, color: "rgba(255,255,255,0.65)", marginTop: 1 }}>
-                Tap to enable mic & say &quot;Hey Aura&quot;
-              </div>
-            </div>
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                try {
-                  localStorage.setItem("monix_aura_mic_prompted", "1");
-                } catch {}
-                setShowTryAuraTip(false);
-              }}
-              style={{ background: "none", border: "none", color: "rgba(255,255,255,0.35)", cursor: "pointer", fontSize: 14, lineHeight: 1, padding: 2 }}
-            >
-              ×
-            </button>
-          </motion.div>
         )}
       </AnimatePresence>
 

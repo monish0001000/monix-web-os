@@ -1,7 +1,6 @@
 import { create } from "zustand";
 import { type VFSNode, scanStorage, saveUserVFSNodes, getUserVFSNodes } from "./vfsUtils";
 import { createAuraService, type AuraServiceHandle, type AuraMessage } from "./AuraService";
-import type { ForgeAppSpec, PinnedWorkflow, RecentFileEntry } from "./osMemoryService";
 
 export type { AuraMessage };
 
@@ -25,7 +24,6 @@ export interface OSProcess {
   name: string;
   icon: string;
   pid: string;
-  workspace?: number;
   isMinimized: boolean;
   isMaximized: boolean;
   launchedAt: number;
@@ -63,24 +61,13 @@ interface OSState {
   renameVFSNode: (id: string, newName: string) => void;
   setLocalFileSystem: (nodes: VFSNode[]) => void;
 
-  // Window focus & workspace tracking
-  activeWorkspace: number;
-  setActiveWorkspace: (ws: number) => void;
-  forgeApps: ForgeAppSpec[];
-  setForgeApps: (apps: ForgeAppSpec[]) => void;
-  addForgeApp: (app: ForgeAppSpec) => void;
-  removeForgeApp: (id: string) => void;
-  pinnedWorkflows: PinnedWorkflow[];
-  setPinnedWorkflows: (wfs: PinnedWorkflow[]) => void;
-  addPinnedWorkflow: (wf: PinnedWorkflow) => void;
-  recentFiles: RecentFileEntry[];
-  recordRecentFile: (file: RecentFileEntry) => void;
+  // Window focus tracking
   focusedWindowId: string;
   highestZIndex: number;
 
   // Process management
   activeProcesses: OSProcess[];
-  registerProcess: (proc: Pick<OSProcess, "id" | "name" | "icon" | "pid" | "isMinimized" | "launchedAt"> & Partial<Pick<OSProcess, "workspace" | "isMaximized" | "zIndex" | "x" | "y" | "width" | "height">>) => void;
+  registerProcess: (proc: Pick<OSProcess, "id" | "name" | "icon" | "pid" | "isMinimized" | "launchedAt"> & Partial<Pick<OSProcess, "isMaximized" | "zIndex" | "x" | "y" | "width" | "height">>) => void;
   unregisterProcess: (id: string) => void;
   updateProcessMinimized: (id: string, minimized: boolean) => void;
   focusWindow: (id: string) => void;
@@ -183,30 +170,6 @@ export const useOSStore = create<OSState>((set, get) => ({
 
   setLocalFileSystem: (nodes: VFSNode[]) => set({ localFileSystem: nodes }),
 
-  activeWorkspace: 1,
-  setActiveWorkspace: (ws: number) =>
-    set({ activeWorkspace: Math.min(4, Math.max(1, Math.round(ws))) }),
-  forgeApps: [],
-  setForgeApps: (apps: ForgeAppSpec[]) => set({ forgeApps: apps }),
-  addForgeApp: (app: ForgeAppSpec) =>
-    set((state) => ({
-      forgeApps: [app, ...state.forgeApps.filter((a) => a.id !== app.id)],
-    })),
-  removeForgeApp: (id: string) =>
-    set((state) => ({
-      forgeApps: state.forgeApps.filter((a) => a.id !== id),
-    })),
-  pinnedWorkflows: [],
-  setPinnedWorkflows: (wfs: PinnedWorkflow[]) => set({ pinnedWorkflows: wfs }),
-  addPinnedWorkflow: (wf: PinnedWorkflow) =>
-    set((state) => ({
-      pinnedWorkflows: [wf, ...state.pinnedWorkflows.filter((w) => w.id !== wf.id)].slice(0, 12),
-    })),
-  recentFiles: [],
-  recordRecentFile: (file: RecentFileEntry) =>
-    set((state) => ({
-      recentFiles: [file, ...state.recentFiles.filter((f) => f.id !== file.id)].slice(0, 10),
-    })),
   focusedWindowId: "",
   highestZIndex: 20,
 
@@ -318,7 +281,7 @@ export const useOSStore = create<OSState>((set, get) => ({
   auraArmed:           false,
   auraWakeActive:      false,
   auraHearingSound:    false,
-  auraVoicePreference: 'female' as 'female' | 'male',
+  auraVoicePreference: 'male' as 'female' | 'male',
   auraMessages:        [],
 
   setAuraMuted:           (muted)  => set({ auraMuted: muted }),
@@ -345,9 +308,6 @@ export const useOSStore = create<OSState>((set, get) => ({
       addMessage:         (msg) => set((s) => ({ auraMessages: [...s.auraMessages, msg] })),
       clearMessages:      () => set({ auraMessages: [] }),
       openWindow:         (id) => _openWindowFn?.(id),
-      closeWindow:        (id) => get().killProcess(id),
-      isAppActive:        (id) => get().activeProcesses.some((p) => p.id === id),
-      getFocusedWindowId: () => get().focusedWindowId,
     });
     _auraService.start();
   },

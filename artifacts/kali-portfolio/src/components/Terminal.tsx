@@ -709,18 +709,6 @@ export default function Terminal({
     [isRoot, matrixMode, hackMode, commandHistory, push, scheduleLines, onClose, onOpenWindow, getUptime]
   );
 
-  useEffect(() => {
-    const onExec = (e: Event) => {
-      const cmd = (e as CustomEvent<{ command?: string }>).detail?.command;
-      if (cmd?.trim()) {
-        setCommandHistory((prev) => [...prev, cmd.trim()]);
-        handleCommand(cmd.trim());
-      }
-    };
-    window.addEventListener("monix-terminal-exec", onExec);
-    return () => window.removeEventListener("monix-terminal-exec", onExec);
-  }, [handleCommand]);
-
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") {
       const val = input;

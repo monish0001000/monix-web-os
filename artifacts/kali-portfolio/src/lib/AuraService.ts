@@ -26,9 +26,6 @@ export interface AuraServiceCallbacks {
   addMessage:         (msg: AuraMessage) => void;
   clearMessages:      () => void;
   openWindow:         (id: string) => void;
-  closeWindow:        (id: string) => void;
-  isAppActive:        (id: string) => boolean;
-  getFocusedWindowId: () => string;
 }
 
 export interface AuraServiceHandle {
@@ -38,7 +35,7 @@ export interface AuraServiceHandle {
 }
 
 // ─── Wake word ────────────────────────────────────────────────────────────────
-const WAKE_WORD_RE = /\bhey\s+(?:aura|ora|laura)\b/i;
+const WAKE_WORD_RE = /hey\s+buddy/i;
 
 // ─── API base path ────────────────────────────────────────────────────────────
 function getApiBase(): string {
@@ -46,109 +43,47 @@ function getApiBase(): string {
   return base.replace(/\/$/, '') + '/api';
 }
 
-// ─── App → Window ID map & Friendly Labels ───────────────────────────────────
+// ─── App → Window ID map ─────────────────────────────────────────────────────
 export const VOICE_APP_MAP: Record<string, string> = {
-  browser: 'browser', chrome: 'browser', 'chrome browser': 'browser', 'web browser': 'browser',
-  netrunner: 'browser', google: 'browser', internet: 'browser',
-  files: 'files', 'file manager': 'files', 'file explorer': 'files', vfs: 'files',
+  browser: 'browser', chrome: 'browser', 'google chrome': 'browser',
+  files: 'files', 'file manager': 'files', 'file explorer': 'files',
   github: 'github',
-  portfolio: 'portfolio', credentials: 'portfolio', resume: 'portfolio',
+  portfolio: 'portfolio',
   settings: 'settings',
   sentinel: 'sentinel', soc: 'sentinel', 'sentinel soc': 'sentinel',
   cyberchef: 'cyberchef', 'cyber chef': 'cyberchef',
-  'code studio': 'codestudio', codestudio: 'codestudio', 'code editor': 'codestudio', ide: 'codestudio',
-  chess: 'chess', game: 'chess', 'chess game': 'chess',
-  cykrypt: 'cykrypt', ctf: 'cykrypt',
-  'task manager': 'taskmanager', taskmanager: 'taskmanager', tasks: 'taskmanager', 'system monitor': 'taskmanager',
-  terminal: 'terminal', console: 'terminal', shell: 'terminal', cmd: 'terminal',
+  'code studio': 'codestudio', codestudio: 'codestudio', 'code editor': 'codestudio',
+  chess: 'chess',
+  cykrypt: 'cykrypt',
+  'task manager': 'taskmanager', taskmanager: 'taskmanager', tasks: 'taskmanager',
+  terminal: 'terminal', console: 'terminal',
   dossier: 'dossier', classified: 'dossier',
-  trash: 'trash', 'recycle bin': 'trash',
-  'secure comm': 'securecomm', securecomm: 'securecomm', 'monix comm': 'securecomm', comm: 'securecomm',
-  aura: 'aura', 'aura ai': 'aura',
-  'aura forge': 'auraforge', forge: 'auraforge',
+  trash: 'trash',
+  'secure comm': 'securecomm', securecomm: 'securecomm',
+  aura: 'aura',
   threatmap: 'threatmap', 'threat map': 'threatmap',
-  'threat modeler': 'threatmodeler', threatmodeler: 'threatmodeler', 'threat model': 'threatmodeler',
   codepad: 'codepad', notepad: 'codepad',
-  'red team': 'redteam', redteam: 'redteam', phishguard: 'redteam', simulator: 'redteam',
-  'fruit shop': 'fruitshop', fruitshop: 'fruitshop', shop: 'fruitshop', market: 'fruitshop',
-  'like os': 'heartlike', heartlike: 'heartlike', like: 'heartlike', heart: 'heartlike',
-  wallpaper: 'wallpaperpicker', wallpapers: 'wallpaperpicker',
 };
-
-const APP_FRIENDLY_NAME: Record<string, string> = {
-  browser: 'Browser',
-  files: 'File Explorer',
-  github: 'GitHub',
-  portfolio: 'Portfolio',
-  settings: 'Settings',
-  sentinel: 'Sentinel SOC',
-  cyberchef: 'CyberChef',
-  codestudio: 'Code Studio',
-  chess: 'Chess',
-  cykrypt: 'CYKRYPT',
-  taskmanager: 'Task Manager',
-  terminal: 'Terminal',
-  dossier: 'Dossier',
-  trash: 'Trash',
-  securecomm: 'MONIX-COMM',
-  aura: 'Aura AI',
-  auraforge: 'AURA Forge',
-  threatmap: 'Threat Map',
-  threatmodeler: 'Threat Modeler',
-  codepad: 'CodePad',
-  redteam: 'Red Team Simulator',
-  fruitshop: 'Fruit Shop',
-  heartlike: 'Like OS',
-  wallpaperpicker: 'Wallpapers',
-};
-
-export function resolveVoiceAppId(phrase: string): string | null {
-  const clean = phrase
-    .toLowerCase()
-    .replace(/\b(?:the|a|an|app|application|window|inside|website|monix|web|os|please|for\s+me|now)\b/gi, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (!clean) return null;
-  if (VOICE_APP_MAP[clean]) return VOICE_APP_MAP[clean];
-
-  // Longest-key substring match so "chrome browser" matches before "browser"
-  const sortedKeys = Object.keys(VOICE_APP_MAP).sort((a, b) => b.length - a.length);
-  for (const key of sortedKeys) {
-    if (clean.includes(key)) return VOICE_APP_MAP[key];
-  }
-  return null;
-}
 
 // ─── Voice pickers ────────────────────────────────────────────────────────────
 function pickFemaleVoice(): SpeechSynthesisVoice | null {
   const voices = window.speechSynthesis.getVoices();
   if (!voices.length) return null;
   const priority = [
-    'Microsoft Neerja Online (Natural) - English (India)',
-    'Microsoft Neerja - English (India)',
-    'Microsoft Heera - English (India)',
-    'Google हिन्दी',
-    'Microsoft Jenny Online (Natural) - English (United States)',
     'Google US English',
-    'Samantha',
-    'Karen',
+    'Microsoft Jenny Online (Natural) - English (United States)',
+    'Microsoft Ana Online (Natural) - English (United States)',
+    'Microsoft Zira - English (United States)',
+    'Samantha', 'Karen', 'Moira', 'Tessa', 'Fiona',
   ];
   for (const name of priority) {
-    const v = voices.find((voice) => voice.name === name);
+    const v = voices.find(v => v.name === name);
     if (v) return v;
   }
-  const indianFemale = voices.find(
-    (v) => v.lang === 'en-IN' && /neerja|heera|female|woman|kavya|priya|veena/i.test(v.name)
-  );
-  if (indianFemale) return indianFemale;
-  const anyIndian = voices.find((v) => v.lang === 'en-IN');
-  if (anyIndian) return anyIndian;
-  const en = voices.filter((v) => v.lang.startsWith('en'));
+  const en = voices.filter(v => v.lang.startsWith('en'));
   return (
-    en.find((v) => /female|woman|zira|jenny|ana|samantha|karen|moira|tessa|fiona/i.test(v.name)) ||
-    en[0] ||
-    voices[0] ||
-    null
+    en.find(v => /female|woman|zira|jenny|ana|samantha|karen|moira|tessa|fiona/i.test(v.name)) ||
+    en[0] || voices[0] || null
   );
 }
 
@@ -188,11 +123,11 @@ export function preCacheWakeAudio() {
 
   // Build the real utterance once voices are loaded
   function build() {
-    const u = new SpeechSynthesisUtterance("Yes sir, I'm here.");
-    const v = pickFemaleVoice();
+    const u = new SpeechSynthesisUtterance('Yes, Sir.');
+    const v = pickMaleVoice();
     if (v) u.voice = v;
-    u.rate   = 0.98;
-    u.pitch  = 1.06;
+    u.rate   = 0.95;
+    u.pitch  = 0.70;
     u.volume = 1.0;
     u.lang   = 'en-IN';
     _cachedYesSirUtterance = u;
@@ -212,8 +147,10 @@ export function preCacheWakeAudio() {
 export function sayInstant(text: string) {
   if (!window.speechSynthesis) return;
   window.speechSynthesis.cancel();
-  if (_cachedYesSirUtterance && text === "Yes sir, I'm here.") {
-    const u = new SpeechSynthesisUtterance("Yes sir, I'm here.");
+  // Use pre-cached utterance if available and text matches, else build fresh
+  if (_cachedYesSirUtterance && text === 'Yes, Sir.') {
+    // Re-create from same config (utterances can't be re-played after onend)
+    const u = new SpeechSynthesisUtterance('Yes, Sir.');
     if (_cachedYesSirUtterance.voice) u.voice = _cachedYesSirUtterance.voice;
     u.rate   = _cachedYesSirUtterance.rate;
     u.pitch  = _cachedYesSirUtterance.pitch;
@@ -222,11 +159,12 @@ export function sayInstant(text: string) {
     window.speechSynthesis.speak(u);
     return;
   }
+  // Fallback: pick male voice immediately from whatever is loaded
   const u = new SpeechSynthesisUtterance(text);
-  const voice = pickFemaleVoice();
+  const voice = pickMaleVoice();
   if (voice) u.voice = voice;
-  u.rate   = 0.98;
-  u.pitch  = 1.06;
+  u.rate   = 0.95;
+  u.pitch  = 0.70;
   u.volume = 1.0;
   u.lang   = 'en-IN';
   window.speechSynthesis.speak(u);
@@ -277,10 +215,10 @@ export function speak(text: string, preference: 'female' | 'male' = 'male') {
       u.lang = 'en-IN';
       if (preference === 'male') {
         u.rate  = 0.92;
-        u.pitch = 0.72;
+        u.pitch = 0.65;
       } else {
-        u.rate  = 0.98;
-        u.pitch = 1.06;
+        u.rate  = 1.05;
+        u.pitch = 1.25;
       }
     }
     u.volume = 1.0;
@@ -325,13 +263,13 @@ function slidingWindowCheck(transcript: string): string | null {
   const window5 = words.slice(-5).join(' ');
 
   if (WAKE_WORD_RE.test(window5) || WAKE_WORD_RE.test(lower)) {
-    const match = lower.match(/\bhey\s+(?:aura|ora|laura)\b[\s,]*(.*)/i);
+    const match = lower.match(/hey\s+buddy\s*(.*)/i);
     return match ? match[1].trim() : '';
   }
   return null;
 }
 
-// ─── Grok / Groq Brain for unknown/general questions ──────────────────────────
+// ─── Gemini Brain: structured JSON command via API server ─────────────────────
 interface GeminiCommand {
   action: string;
   target: string;
@@ -339,53 +277,11 @@ interface GeminiCommand {
   query:  string;
 }
 
-async function queryGrokBrain(text: string, history: AuraMessage[]): Promise<GeminiCommand> {
-  const groqKey = (import.meta.env.VITE_GROQ_API_KEY as string | undefined)?.trim();
-  const isLongSpeech = text.trim().split(/\s+/).length >= 12;
-
-  if (groqKey) {
-    try {
-      const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${groqKey}`,
-        },
-        body: JSON.stringify({
-          model: 'llama-3.3-70b-versatile',
-          temperature: 0.55,
-          max_tokens: 180,
-          messages: [
-            {
-              role: 'system',
-              content:
-                `You are Aura, a warm, realistic female AI voice assistant created by Monix for Monix Web OS. ` +
-                `Speak in simple, natural Indian English. Address the user respectfully as "sir" when natural. ` +
-                `Keep answers concise (1 to 3 short spoken sentences, no markdown, no bullet lists). ` +
-                (isLongSpeech
-                  ? `The user just spoke a long question, so naturally begin with a brief thoughtful filler like "Ah," or "Um," before answering.`
-                  : ''),
-            },
-            ...history.slice(-6).map((m) => ({
-              role: m.role === 'assistant' ? 'assistant' : 'user',
-              content: m.text,
-            })),
-            { role: 'user', content: text },
-          ],
-        }),
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        const reply = String(data?.choices?.[0]?.message?.content || '').trim();
-        if (reply) {
-          return { action: 'answer', target: '', query: '', reply };
-        }
-      }
-    } catch (err) {
-      console.warn('[AURA] Groq API warning:', err);
-    }
-  }
+async function queryGeminiBrain(text: string, history: AuraMessage[]): Promise<GeminiCommand> {
+  const fallback: GeminiCommand = {
+    action: 'answer', target: '', query: '',
+    reply: 'Neural link degraded. Command received but mainframe unreachable.',
+  };
 
   try {
     const res = await fetch(`${getApiBase()}/aura/chat`, {
@@ -398,6 +294,7 @@ async function queryGrokBrain(text: string, history: AuraMessage[]): Promise<Gem
     });
 
     if (!res.ok) {
+      // Fallback to Pollinations if API server down
       return pollinationsFallback(text);
     }
 
@@ -451,41 +348,6 @@ function extractTanglishApp(lower: string): string | null {
 // ─── Local fast-path command parsing (runs before hitting the LLM) ───────────
 // Fix #5: Expanded with Tamil & Tanglish regex matchers — zero LLM cost.
 function fastParseCommand(lower: string): GeminiCommand | null {
-  // ── OS-wide Kernel shortcuts (Workspaces, Command Bar, Forge, Chess Voice) ─
-  const wsMatch = lower.match(/(?:switch|go|move)?\s*(?:to\s*)?(?:workspace|sector|desktop)\s*0?([1-4])/);
-  if (wsMatch) {
-    const ws = Number(wsMatch[1]);
-    window.dispatchEvent(new CustomEvent('monix-switch-workspace', { detail: { workspace: ws } }));
-    return { action: 'answer', target: '', query: '', reply: `Switched to workspace 0${ws}, sir.` };
-  }
-
-  // ── Predefined Identity & Creator Questions ───────────────────────────────
-  if (
-    /who\s+(?:created|made|built|developed|designed)\s+(?:you|aura)/i.test(lower) ||
-    /who\s+(?:is\s+your|are\s+your)\s+(?:creator|maker|developer|owner)/i.test(lower)
-  ) {
-    return {
-      action: 'answer',
-      target: '',
-      query: '',
-      reply: "Monix created me, sir. I'm Aura, your personal voice assistant for Monix Web OS.",
-    };
-  }
-  if (/what\s+is\s+your\s+name|who\s+are\s+you/i.test(lower)) {
-    return {
-      action: 'answer',
-      target: '',
-      query: '',
-      reply: "I'm Aura, sir. Created by Monix to help you control Monix Web OS.",
-    };
-  }
-  const chessMoveMatch = lower.match(/(?:play|chess)\s+move\s+(.+)|^((?:knight|bishop|rook|queen|king)\s+to\s+[a-h][1-8])$/i);
-  if (chessMoveMatch) {
-    const mv = (chessMoveMatch[1] || chessMoveMatch[2] || '').trim();
-    window.dispatchEvent(new CustomEvent('monix-chess-voice-move', { detail: { move: mv } }));
-    return { action: 'answer', target: '', query: '', reply: `Playing ${mv}.` };
-  }
-
   // ── Voice switching ────────────────────────────────────────────────────────
   if (/(?:change|switch|set)\s+voice\s+(?:into|to|as)?\s*macha/i.test(lower) ||
       /macha\s+(?:voice|mode)/i.test(lower))
@@ -506,22 +368,9 @@ function fastParseCommand(lower: string): GeminiCommand | null {
   // ── English "open X" ───────────────────────────────────────────────────────
   const openMatch = lower.match(/^(?:please\s+)?(?:open|launch|start|run|show)\s+(.+)/);
   if (openMatch) {
-    const id = resolveVoiceAppId(openMatch[1]);
-    if (id) {
-      const label = APP_FRIENDLY_NAME[id] ?? id;
-      return { action: 'open', target: id, reply: `Opening ${label} for you, sir.`, query: '' };
-    }
-  }
-
-  // ── English "close X" / "close this" / "close that" ───────────────────────
-  const closeMatch = lower.match(/^(?:please\s+)?(?:close|exit|quit|shut\s*down)\s+(.+)/);
-  if (closeMatch) {
-    const phrase = closeMatch[1].replace(/\s*(please|now|fast|quickly)\s*/gi, '').trim();
-    if (/^(?:this|that|it|current|active|window|app)$/i.test(phrase)) {
-      return { action: 'close', target: '__focused__', reply: '', query: '' };
-    }
-    const id = resolveVoiceAppId(phrase);
-    return { action: 'close', target: id || phrase, reply: '', query: '' };
+    const key = openMatch[1].replace(/\s*(please|now|fast|quickly)\s*/gi, '').trim();
+    const id  = VOICE_APP_MAP[key] ?? VOICE_APP_MAP[key.split(' ')[0]];
+    if (id) return { action: 'open', target: id, reply: 'Launching.', query: '' };
   }
 
   // ── Tanglish "X open pannu" / "X ah open pannu" / "X pannu" ───────────────
@@ -573,26 +422,10 @@ function executeCommand(
     case 'open': {
       const windowId = VOICE_APP_MAP[cmd.target] ?? cmd.target;
       if (VOICE_APP_MAP[cmd.target] || Object.values(VOICE_APP_MAP).includes(cmd.target)) {
-        cb.openWindow(windowId); // opens immediately in sync with voice
         say(cmd.reply);
+        cb.openWindow(windowId); // opens ONLY the requested app — nothing else
       } else {
-        say("I couldn't find that application, sir.");
-      }
-      break;
-    }
-
-    case 'close': {
-      const targetId =
-        cmd.target === '__focused__'
-          ? cb.getFocusedWindowId()
-          : (VOICE_APP_MAP[cmd.target] ?? cmd.target);
-
-      if (!targetId || !cb.isAppActive(targetId)) {
-        say('No sir, there is no application active in that name.');
-      } else {
-        const label = APP_FRIENDLY_NAME[targetId] ?? targetId;
-        cb.closeWindow(targetId);
-        say(`Closed ${label}, sir.`);
+        say('App not found.');
       }
       break;
     }
@@ -702,16 +535,14 @@ export function createAuraService(cb: AuraServiceCallbacks): AuraServiceHandle {
       return;
     }
 
-    // LLM brain: call Grok/Groq API for general or unknown queries
-    const lowerClean = clean.toLowerCase();
-    const prefix = lowerClean.split(/\s+/).length >= 12 ? 'Um, let me check that for you, sir.' : 'One moment, sir.';
-    say(prefix);
+    // LLM brain: call Gemini via API server
+    say('On it.');
     if (aiDebounce) clearTimeout(aiDebounce);
     aiDebounce = setTimeout(async () => {
-      const cmd = await queryGrokBrain(clean, localHistory);
+      const cmd = await queryGeminiBrain(clean, localHistory);
       localHistory.push({ id: (Date.now() + 1).toString(), role: 'assistant', text: cmd.reply });
       executeCommand(cmd, cb, say, setWakeActiveLocal, () => {});
-    }, 180);
+    }, 350);
   }
 
   // ── Wake trigger ───────────────────────────────────────────────────────────
@@ -725,11 +556,11 @@ export function createAuraService(cb: AuraServiceCallbacks): AuraServiceHandle {
     setWakeActiveLocal(true);
 
     // Immediate spoken acknowledgement — fires before any voice-load delay
-    sayInstant("Yes sir, I'm here.");
+    sayInstant('Yes, Sir.');
 
     if (afterText.length > 2) {
-      // Command was already spoken after "Hey Aura" — process it immediately
-      setTimeout(() => processUtterance(afterText), 320);
+      // Command was already spoken after the wake word — process it fast
+      setTimeout(() => processUtterance(afterText), 800);
     }
     // Otherwise just wait for user's next utterance (already armed)
   }

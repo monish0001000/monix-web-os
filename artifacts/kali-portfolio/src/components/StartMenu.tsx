@@ -43,7 +43,6 @@ const APPS: AppEntry[] = [
   { id: "portfolio",       label: "Credentials",  category: "dev",      desc: "Operative Dossier" },
   { id: "fruitshop",       label: "Fruit Shop",   category: "dev",      desc: "MONIX Market Storefront & Lab" },
   { id: "heartlike",       label: "Like OS",      category: "system",   desc: "Support MONIX WebOS" },
-  { id: "auraforge",       label: "AURA Forge",   category: "system",   desc: "Generative Mini-App Canvas" },
   { id: "taskmanager",     label: "Telemetry",    category: "system",   desc: "Kernel Monitor & CPU" },
   { id: "settings",        label: "Settings",     category: "system",   desc: "System Overdrive" },
 
