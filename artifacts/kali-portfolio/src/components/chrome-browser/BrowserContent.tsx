@@ -1337,7 +1337,7 @@ export function BrowserContent({
                   type="button"
                   onClick={() => {
                     onUpdatePreferences({
-                      homePage: homePageDraft.trim() || 'chrome://newtab',
+                      homePage: homePageDraft.trim() || 'https://www.google.com/?igu=1&hl=en',
                     });
                     setSettingsSaved(true);
                     setTimeout(() => setSettingsSaved(false), 2000);
@@ -1817,7 +1817,7 @@ export function BrowserContent({
               </button>
               <button
                 type="button"
-                onClick={() => onNavigate('chrome://newtab')}
+                onClick={() => onNavigate('https://www.google.com/?igu=1&hl=en')}
                 className={cn(
                   'py-2 px-4 rounded-xl border text-xs font-medium cursor-pointer',
                   isDark ? 'border-white/10 hover:bg-white/10' : 'border-gray-200 hover:bg-gray-100'

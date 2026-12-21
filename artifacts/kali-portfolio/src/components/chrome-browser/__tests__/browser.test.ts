@@ -34,11 +34,16 @@ describe('browserUtils', () => {
     vi.unstubAllGlobals();
   });
 
-  it('defaults to light mode and Google search engine', () => {
+  it('defaults to light mode, Google search engine, and Google igu home URL', () => {
     const prefs = loadPreferences();
     expect(prefs.theme).toBe('light');
     expect(prefs.searchEngine).toBe('google');
+    expect(prefs.homePage).toBe('https://www.google.com/?igu=1&hl=en');
     expect(DEFAULT_PREFERENCES.theme).toBe('light');
+    expect(DEFAULT_PREFERENCES.homePage).toBe('https://www.google.com/?igu=1&hl=en');
+
+    savePreferences({ ...DEFAULT_PREFERENCES, homePage: 'chrome://newtab' });
+    expect(loadPreferences().homePage).toBe('https://www.google.com/?igu=1&hl=en');
   });
 
   it('persists and reloads theme and search preferences', () => {

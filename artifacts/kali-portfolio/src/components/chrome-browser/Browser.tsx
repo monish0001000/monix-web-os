@@ -36,16 +36,9 @@ export function Browser() {
   const [preferences, setPreferences] = useState<BrowserPreferences>(() => loadPreferences());
 
   const [normalTabs, setNormalTabs] = useState<Tab[]>(() => {
-    try {
-      const saved = sessionStorage.getItem('monix_browser_session_tabs');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed.map((t: Tab) => ({ ...t, isLoading: false }));
-        }
-      }
-    } catch {}
-    const home = preferences.homePage || DEFAULT_GOOGLE_HOME_URL;
+    const home = preferences.homePage && preferences.homePage !== 'chrome://newtab'
+      ? preferences.homePage
+      : DEFAULT_GOOGLE_HOME_URL;
     const homeMeta = deriveTabMeta(home);
     return [
       {
@@ -76,13 +69,7 @@ export function Browser() {
     },
   ]);
 
-  const [activeNormalTabId, setActiveNormalTabId] = useState<string>(() => {
-    try {
-      return sessionStorage.getItem('monix_browser_session_active_tab') || '1';
-    } catch {
-      return '1';
-    }
-  });
+  const [activeNormalTabId, setActiveNormalTabId] = useState<string>('1');
 
   useEffect(() => {
     try {
@@ -384,7 +371,7 @@ export function Browser() {
       prev.map((t) => {
         if (t.id !== activeTabId) return t;
         const newIdx = (t.historyIndex || 0) - 1;
-        const prevUrl = t.history?.[newIdx] || 'chrome://newtab';
+        const prevUrl = t.history?.[newIdx] || DEFAULT_GOOGLE_HOME_URL;
         const meta = deriveTabMeta(prevUrl);
         return {
           ...t,
@@ -438,7 +425,11 @@ export function Browser() {
   );
 
   const handleHome = useCallback(() => {
-    handleNavigate(preferences.homePage || 'chrome://newtab');
+    const home =
+      preferences.homePage && preferences.homePage !== 'chrome://newtab'
+        ? preferences.homePage
+        : DEFAULT_GOOGLE_HOME_URL;
+    handleNavigate(home);
   }, [handleNavigate, preferences.homePage]);
 
   const handleChangeMode = useCallback(

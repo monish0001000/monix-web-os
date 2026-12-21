@@ -45,7 +45,10 @@ export function loadPreferences(): BrowserPreferences {
         parsed.searchEngine === 'duckduckgo' || parsed.searchEngine === 'bing'
           ? parsed.searchEngine
           : 'google',
-      homePage: parsed.homePage?.trim() || DEFAULT_PREFERENCES.homePage,
+      homePage:
+        parsed.homePage?.trim() && parsed.homePage.trim() !== 'chrome://newtab'
+          ? parsed.homePage.trim()
+          : DEFAULT_GOOGLE_HOME_URL,
       showBookmarksBar:
         typeof parsed.showBookmarksBar === 'boolean'
           ? parsed.showBookmarksBar
