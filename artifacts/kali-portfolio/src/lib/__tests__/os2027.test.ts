@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { buildDeterministicPlan } from "../auraKernel";
 import { loadLocalOSMemory, saveLocalOSMemory, getDefaultOSMemory } from "../osMemoryService";
 import { useOSStore } from "../store";
+import { resolveVoiceAppId } from "../AuraService";
 
 const mockStorage: Record<string, string> = {};
 globalThis.localStorage = {
@@ -74,5 +75,13 @@ describe("MONIX 2027 Agentic OS Upgrades", () => {
     expect(useOSStore.getState().forgeApps).toHaveLength(1);
     s.removeForgeApp("forge_1");
     expect(useOSStore.getState().forgeApps).toHaveLength(0);
+  });
+
+  it("resolves natural voice app phrases for Aura AI", () => {
+    expect(resolveVoiceAppId("chrome browser")).toBe("browser");
+    expect(resolveVoiceAppId("any browser inside a website")).toBe("browser");
+    expect(resolveVoiceAppId("game")).toBe("chess");
+    expect(resolveVoiceAppId("portfolio")).toBe("portfolio");
+    expect(resolveVoiceAppId("nonexistent app xyz")).toBeNull();
   });
 });

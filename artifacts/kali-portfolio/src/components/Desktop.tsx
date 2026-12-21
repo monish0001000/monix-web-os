@@ -3,7 +3,6 @@ import { AnimatePresence, motion } from "framer-motion";
 import TopPanel from "./TopPanel";
 import DesktopIcons from "./DesktopIcons";
 import RightClickMenu from "./RightClickMenu";
-import AuraCommandBar from "./AuraCommandBar";
 import { playClickSound, playCloseSound } from "@/utils/SoundEngine";
 import type { MediaType } from "./MediaViewerApp";
 import { useOSStore } from "@/lib/store";
@@ -131,6 +130,7 @@ export default function Desktop() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [arrangeVersion, setArrangeVersion] = useState(0);
   const [showGamesTip, setShowGamesTip] = useState(false);
+  const [showTryAuraTip, setShowTryAuraTip] = useState(false);
   const [selectionBox, setSelectionBox] = useState<SelectionBox>({
     startX: 0, startY: 0, endX: 0, endY: 0, isVisible: false,
   });
@@ -204,6 +204,52 @@ export default function Desktop() {
       user?.uid
     );
   }, [activeWorkspace, windows, forgeApps, pinnedWorkflows, recentFiles, user?.uid]);
+
+  // Auto-arm Aura AI if mic already granted; otherwise show "Try Aura AI" once
+  useEffect(() => {
+    let active = true;
+    const prompted = typeof localStorage !== "undefined" && localStorage.getItem("monix_aura_mic_prompted") === "1";
+
+    const initMic = async () => {
+      try {
+        if (navigator.permissions?.query) {
+          const status = await navigator.permissions.query({ name: "microphone" as PermissionName });
+          if (!active) return;
+          if (status.state === "granted") {
+            useOSStore.getState().startAuraListening();
+            return;
+          }
+          if (status.state === "prompt" && !prompted) {
+            setShowTryAuraTip(true);
+            return;
+          }
+        }
+      } catch {}
+
+      if (prompted) {
+        useOSStore.getState().startAuraListening();
+      } else if (active) {
+        setShowTryAuraTip(true);
+      }
+    };
+
+    void initMic();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleEnableAuraMic = async () => {
+    try {
+      const stream = await navigator.mediaDevices?.getUserMedia?.({ audio: true });
+      stream?.getTracks().forEach((t) => t.stop());
+    } catch {}
+    try {
+      localStorage.setItem("monix_aura_mic_prompted", "1");
+    } catch {}
+    setShowTryAuraTip(false);
+    useOSStore.getState().startAuraListening();
+  };
 
   // Preload the static VFS once on desktop mount (synchronous — zero UI delay)
   useEffect(() => {
@@ -285,15 +331,11 @@ export default function Desktop() {
     };
     window.addEventListener("monix-switch-workspace", handleSwitchWs);
 
-    const handleOpenCmdBar = () => useOSStore.getState().setCommandBarOpen(true);
-    window.addEventListener("monix-open-command-bar", handleOpenCmdBar);
-
     return () => {
       window.removeEventListener("aura-close-all", handleCloseAll);
       window.removeEventListener("aura-type-text", handleTypeText);
       window.removeEventListener("monix-open-app", handleOpenApp);
       window.removeEventListener("monix-switch-workspace", handleSwitchWs);
-      window.removeEventListener("monix-open-command-bar", handleOpenCmdBar);
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -980,7 +1022,6 @@ export default function Desktop() {
       </AnimatePresence>
       </Suspense>
       </div>{/* end windows layer */}
-      <AuraCommandBar />
 
       <AnimatePresence>
         {contextMenu && (
@@ -993,6 +1034,76 @@ export default function Desktop() {
             onRefresh={handleRefresh}
             onArrangeIcons={() => setArrangeVersion((v) => v + 1)}
           />
+        )}
+      </AnimatePresence>
+
+      {/* First-time "Try Aura AI" compact notification */}
+      <AnimatePresence>
+        {showTryAuraTip && (
+          <motion.div
+            initial={{ opacity: 0, y: 14, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 10, scale: 0.96 }}
+            transition={{ duration: 0.22 }}
+            onClick={() => void handleEnableAuraMic()}
+            style={{
+              position: "fixed",
+              bottom: showGamesTip ? 132 : 62,
+              right: 16,
+              zIndex: 410,
+              cursor: "pointer",
+              background: "rgba(8, 15, 28, 0.92)",
+              backdropFilter: "blur(16px)",
+              WebkitBackdropFilter: "blur(16px)",
+              border: "1px solid rgba(0, 240, 255, 0.35)",
+              borderRadius: 10,
+              padding: "9px 13px",
+              display: "flex",
+              alignItems: "center",
+              gap: 10,
+              boxShadow: "0 8px 28px rgba(0,0,0,0.7)",
+              minWidth: 215,
+              maxWidth: 265,
+            }}
+          >
+            <span
+              style={{
+                width: 24,
+                height: 24,
+                borderRadius: "50%",
+                background: "rgba(0,240,255,0.16)",
+                border: "1px solid rgba(0,240,255,0.45)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                color: "#00f0ff",
+                fontSize: 12,
+                flexShrink: 0,
+              }}
+            >
+              🎙
+            </span>
+            <div style={{ flex: 1 }}>
+              <div style={{ fontSize: 12, fontWeight: 700, color: "#00f0ff", letterSpacing: "0.02em" }}>
+                Try Aura AI
+              </div>
+              <div style={{ fontSize: 10, color: "rgba(255,255,255,0.65)", marginTop: 1 }}>
+                Tap to enable mic & say &quot;Hey Aura&quot;
+              </div>
+            </div>
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                try {
+                  localStorage.setItem("monix_aura_mic_prompted", "1");
+                } catch {}
+                setShowTryAuraTip(false);
+              }}
+              style={{ background: "none", border: "none", color: "rgba(255,255,255,0.35)", cursor: "pointer", fontSize: 14, lineHeight: 1, padding: 2 }}
+            >
+              ×
+            </button>
+          </motion.div>
         )}
       </AnimatePresence>
 

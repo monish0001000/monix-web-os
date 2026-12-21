@@ -66,8 +66,6 @@ interface OSState {
   // Window focus & workspace tracking
   activeWorkspace: number;
   setActiveWorkspace: (ws: number) => void;
-  commandBarOpen: boolean;
-  setCommandBarOpen: (open: boolean) => void;
   forgeApps: ForgeAppSpec[];
   setForgeApps: (apps: ForgeAppSpec[]) => void;
   addForgeApp: (app: ForgeAppSpec) => void;
@@ -188,8 +186,6 @@ export const useOSStore = create<OSState>((set, get) => ({
   activeWorkspace: 1,
   setActiveWorkspace: (ws: number) =>
     set({ activeWorkspace: Math.min(4, Math.max(1, Math.round(ws))) }),
-  commandBarOpen: false,
-  setCommandBarOpen: (open: boolean) => set({ commandBarOpen: open }),
   forgeApps: [],
   setForgeApps: (apps: ForgeAppSpec[]) => set({ forgeApps: apps }),
   addForgeApp: (app: ForgeAppSpec) =>
@@ -322,7 +318,7 @@ export const useOSStore = create<OSState>((set, get) => ({
   auraArmed:           false,
   auraWakeActive:      false,
   auraHearingSound:    false,
-  auraVoicePreference: 'male' as 'female' | 'male',
+  auraVoicePreference: 'female' as 'female' | 'male',
   auraMessages:        [],
 
   setAuraMuted:           (muted)  => set({ auraMuted: muted }),
@@ -349,6 +345,9 @@ export const useOSStore = create<OSState>((set, get) => ({
       addMessage:         (msg) => set((s) => ({ auraMessages: [...s.auraMessages, msg] })),
       clearMessages:      () => set({ auraMessages: [] }),
       openWindow:         (id) => _openWindowFn?.(id),
+      closeWindow:        (id) => get().killProcess(id),
+      isAppActive:        (id) => get().activeProcesses.some((p) => p.id === id),
+      getFocusedWindowId: () => get().focusedWindowId,
     });
     _auraService.start();
   },

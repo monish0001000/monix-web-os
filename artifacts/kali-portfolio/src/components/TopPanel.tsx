@@ -113,7 +113,6 @@ export default function TopPanel({ openWindows: _openWindows = [], onOpenWindow,
 
   const activeWorkspace = useOSStore((s) => s.activeWorkspace);
   const setActiveWorkspace = useOSStore((s) => s.setActiveWorkspace);
-  const setCommandBarOpen = useOSStore((s) => s.setCommandBarOpen);
   const setLocked = useOSStore((s) => s.setLocked);
   const osVolume = useOSStore((s) => s.osVolume);
   const setOsVolume = useOSStore((s) => s.setOsVolume);
@@ -477,31 +476,6 @@ export default function TopPanel({ openWindows: _openWindows = [], onOpenWindow,
                   0{n}
                 </button>
               ))}
-              <button
-                onClick={() => {
-                  playClickSound();
-                  setCommandBarOpen(true);
-                }}
-                title="AURA Kernel Command Bar (Ctrl+K)"
-                style={{
-                  height: 22,
-                  padding: "0 7px",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 4,
-                  fontSize: 9.5,
-                  fontFamily: "monospace",
-                  fontWeight: 700,
-                  cursor: "pointer",
-                  borderRadius: 4,
-                  border: "1px solid rgba(0, 240, 255, 0.25)",
-                  background: "rgba(0, 240, 255, 0.08)",
-                  color: "#00f0ff",
-                  marginLeft: 2,
-                }}
-              >
-                ⌘K
-              </button>
             </div>
           )}
 
