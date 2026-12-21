@@ -176,10 +176,10 @@ export default function HeartLikeApp({
       onFocus={onFocus}
       initialX={initialX}
       initialY={initialY}
-      width={380}
-      height={460}
+      width={900}
+      height={640}
       zIndex={zIndex}
-      defaultMaximized={false}
+      defaultMaximized={true}
     >
       <div
         className="relative w-full h-full flex flex-col items-center justify-center overflow-hidden select-none px-6 py-8 text-center"
