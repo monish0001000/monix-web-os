@@ -111,7 +111,7 @@ export function isLikelyUrl(input: string): boolean {
  */
 export function parseOmniboxInput(raw: string, searchEngine: SearchEngine = 'google'): string {
   let finalUrl = raw.trim();
-  if (!finalUrl) return 'chrome://newtab';
+  if (!finalUrl) return DEFAULT_GOOGLE_HOME_URL;
 
   if (
     !/^https?:\/\//i.test(finalUrl) &&
@@ -128,7 +128,7 @@ export function parseOmniboxInput(raw: string, searchEngine: SearchEngine = 'goo
       if (searchEngine === 'bing') {
         return `https://www.bing.com/search?q=${encodeURIComponent(finalUrl)}`;
       }
-      return `https://www.google.com/search?q=${encodeURIComponent(finalUrl)}`;
+      return `https://www.google.com/search?igu=1&hl=en&q=${encodeURIComponent(finalUrl)}`;
     }
   }
 

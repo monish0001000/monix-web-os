@@ -69,10 +69,12 @@ describe('browserUtils', () => {
   });
 
   it('routes omnibox inputs cleanly by search engine or URL', () => {
-    expect(parseOmniboxInput('', 'google')).toBe('chrome://newtab');
+    expect(parseOmniboxInput('', 'google')).toBe('https://www.google.com/?igu=1&hl=en');
     expect(parseOmniboxInput('github.com', 'google')).toBe('https://github.com');
     expect(parseOmniboxInput('localhost:8080', 'google')).toBe('http://localhost:8080');
-    expect(parseOmniboxInput('monix os', 'google')).toBe('https://www.google.com/search?q=monix%20os');
+    expect(parseOmniboxInput('monix os', 'google')).toBe(
+      'https://www.google.com/search?igu=1&hl=en&q=monix%20os'
+    );
     expect(parseOmniboxInput('https://www.google.com/search?q=linux+ls', 'google')).toBe(
       'https://www.google.com/search?q=linux+ls'
     );
