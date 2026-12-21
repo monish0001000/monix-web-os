@@ -41,6 +41,7 @@ export interface ChessStorageAdapter {
     windowMs?: number
   ): Promise<{ allowed: boolean; retryAfterSeconds: number }>;
   updateMatchFields?(id: string, partial: Partial<ChessMatch>): Promise<void>;
+  commitMoveDirect?(match: ChessMatch): Promise<void>;
   subscribeChallenge(id: string, callback: (challenge: ChessChallenge | null) => void): () => void;
   subscribeMatch(id: string, callback: (match: ChessMatch | null) => void): () => void;
   subscribeUserChallenges(userId: string, callback: (challenges: ChessChallenge[]) => void): () => void;
@@ -179,6 +180,34 @@ export class FirestoreChessStorageAdapter implements ChessStorageAdapter {
 
   async updateMatchFields(id: string, partial: Partial<ChessMatch>): Promise<void> {
     await updateDoc(doc(this.db, "matches", id), stripUndefined(partial));
+  }
+
+  /**
+   * Single-RTT atomic move commit.
+   * Security rules enforce `moves.size() == resource.data.moves.size() + 1` and turn ownership,
+   * so stale/concurrent moves are atomically rejected by Firestore without a 2-RTT transaction read.
+   */
+  async commitMoveDirect(match: ChessMatch): Promise<void> {
+    const payload = stripUndefined({
+      fen: match.fen,
+      moves: match.moves,
+      moveRecords: match.moveRecords,
+      currentPly: match.currentPly,
+      currentTurn: match.currentTurn,
+      lastMove: match.lastMove,
+      lastMoveAt: match.lastMoveAt,
+      lastTurnTimestamp: match.lastTurnTimestamp,
+      whiteTimeRemainingMs: match.whiteTimeRemainingMs,
+      blackTimeRemainingMs: match.blackTimeRemainingMs,
+      status: match.status,
+      winner: match.winner,
+      endReason: match.endReason,
+      drawOffer: match.drawOffer,
+      processedMoveIds: match.processedMoveIds,
+      matchVersion: match.matchVersion,
+      completedAt: match.completedAt ?? null,
+    });
+    await updateDoc(doc(this.db, "matches", match.id), payload);
   }
 
   async findPendingChallengeBetween(userA: string, userB: string): Promise<ChessChallenge | null> {

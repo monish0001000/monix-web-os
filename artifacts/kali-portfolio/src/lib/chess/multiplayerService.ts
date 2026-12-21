@@ -24,6 +24,7 @@ export interface SubmitMoveParams {
   expectedPly: number;
   playerId: string;
   idempotencyId?: string;
+  currentMatch?: ChessMatch;
 }
 
 /**
@@ -217,181 +218,204 @@ export class ChessMultiplayerService {
    * 5. Record keeping: updates authoritative FEN, moves SAN list, and full move records.
    * 6. Match archiving: automatically writes to persistent match archive & rating system on completion.
    */
-  async submitMove(params: SubmitMoveParams): Promise<SubmitMoveResult> {
+  private buildMoveTransition(
+    match: ChessMatch,
+    params: SubmitMoveParams
+  ): SubmitMoveResult {
     const { matchId, from, to, promotion, expectedPly, playerId, idempotencyId } = params;
+
+    if (idempotencyId && match.processedMoveIds?.includes(idempotencyId)) {
+      return {
+        success: true,
+        match,
+        newPly: match.moves.length,
+        isGameOver: match.status === "COMPLETED" || match.status === "ABORTED",
+        san: match.moves[match.moves.length - 1] || "",
+      };
+    }
+
+    if (match.status !== "IN_PROGRESS") {
+      throw new MultiplayerError(
+        "MATCH_NOT_IN_PROGRESS",
+        `Cannot make move: match is currently "${match.status}".`
+      );
+    }
+
+    const isWhite = match.whitePlayer.id === playerId;
+    const isBlack = match.blackPlayer.id === playerId;
+    if (!isWhite && !isBlack) {
+      throw new MultiplayerError(
+        "NOT_A_PARTICIPANT",
+        `User "${playerId}" is not a participant in match "${matchId}".`
+      );
+    }
+
+    const moverColor: PlayerColor = isWhite ? "w" : "b";
+    if (match.currentTurn !== moverColor) {
+      throw new MultiplayerError(
+        "NOT_YOUR_TURN",
+        `It is not ${moverColor === "w" ? "White" : "Black"}'s turn.`
+      );
+    }
+
+    const currentPly = match.moves.length;
+    if (expectedPly !== currentPly) {
+      throw new MultiplayerError(
+        "STALE_SEQUENCE_CONFLICT",
+        `Move conflict: client expected ply ${expectedPly}, but authoritative ply is ${currentPly}.`
+      );
+    }
+
+    let engine: Chess;
+    try {
+      engine = new Chess(match.fen);
+    } catch (err) {
+      throw new MultiplayerError(
+        "ILLEGAL_MOVE",
+        `Failed to load authoritative FEN "${match.fen}": ${String(err)}`
+      );
+    }
+
+    let moveResult: any;
+    try {
+      moveResult = engine.move({
+        from,
+        to,
+        promotion: promotion || undefined,
+      });
+    } catch (err: any) {
+      throw new MultiplayerError(
+        "ILLEGAL_MOVE",
+        `Illegal move "${from}-${to}": ${err?.message || "Rejected by chess engine rules."}`
+      );
+    }
+
+    if (!moveResult) {
+      throw new MultiplayerError(
+        "ILLEGAL_MOVE",
+        `Illegal move "${from}-${to}" rejected by chess engine.`
+      );
+    }
+
+    const now = getServerNowMs();
+    const lastTurnTime = match.lastMoveAt ?? match.lastTurnTimestamp ?? match.startedAt ?? now;
+    const elapsedMs = Math.max(0, now - lastTurnTime);
+
+    let whiteTimeRemainingMs = match.whiteTimeRemainingMs;
+    let blackTimeRemainingMs = match.blackTimeRemainingMs;
+
+    if (moverColor === "w") {
+      whiteTimeRemainingMs = Math.max(0, whiteTimeRemainingMs - elapsedMs);
+    } else {
+      blackTimeRemainingMs = Math.max(0, blackTimeRemainingMs - elapsedMs);
+    }
+
+    const moverTime = moverColor === "w" ? whiteTimeRemainingMs : blackTimeRemainingMs;
+    if (moverTime <= 0) {
+      throw new MultiplayerError(
+        "PLAYER_TIMEOUT",
+        `Time expired for ${moverColor === "w" ? "White" : "Black"}; move rejected.`
+      );
+    }
+
+    let status: MatchStatus = "IN_PROGRESS";
+    let winner: PlayerColor | "draw" | null = null;
+    let endReason: string | undefined = undefined;
+
+    if (engine.isCheckmate()) {
+      status = "COMPLETED";
+      winner = moverColor;
+      endReason = "checkmate";
+    } else if (engine.isStalemate()) {
+      status = "COMPLETED";
+      winner = "draw";
+      endReason = "stalemate";
+    } else if (engine.isDraw()) {
+      status = "COMPLETED";
+      winner = "draw";
+      endReason = "draw";
+    }
+
+    const newMoves = [...match.moves, moveResult.san];
+    const newPly = newMoves.length;
+
+    const moveRecord: ChessMoveRecord = {
+      from,
+      to,
+      promotion,
+      san: moveResult.san,
+      ply: newPly,
+      color: moverColor,
+      timestamp: now,
+      whiteTimeRemainingMs,
+      blackTimeRemainingMs,
+    };
+
+    const nextTurn: PlayerColor = moverColor === "w" ? "b" : "w";
+
+    const updatedMatch: ChessMatch = {
+      ...match,
+      fen: engine.fen(),
+      moves: newMoves,
+      moveRecords: [...(match.moveRecords || []), moveRecord],
+      currentPly: newPly,
+      currentTurn: status === "COMPLETED" ? match.currentTurn : nextTurn,
+      lastMove: { from, to },
+      lastMoveAt: now,
+      lastTurnTimestamp: now,
+      whiteTimeRemainingMs,
+      blackTimeRemainingMs,
+      status,
+      winner,
+      endReason,
+      drawOffer: null,
+      processedMoveIds: idempotencyId
+        ? [...(match.processedMoveIds || []).slice(-199), idempotencyId]
+        : match.processedMoveIds,
+      matchVersion: (match.matchVersion || match.moves.length) + 1,
+      completedAt: status === "COMPLETED" ? now : undefined,
+    };
+
+    return {
+      success: true,
+      match: updatedMatch,
+      newPly,
+      isGameOver: status === "COMPLETED",
+      san: moveResult.san,
+    };
+  }
+
+  async submitMove(params: SubmitMoveParams): Promise<SubmitMoveResult> {
+    const { matchId, currentMatch } = params;
+
+    // Fast 1-RTT path for live Firestore matches (rules enforce turn & moves.size() == prev + 1)
+    if (currentMatch && this.storage.commitMoveDirect && currentMatch.id === matchId) {
+      const fastResult = this.buildMoveTransition(currentMatch, params);
+      try {
+        await this.storage.commitMoveDirect(fastResult.match);
+        if (fastResult.isGameOver) {
+          void this.archiveCompletedMatch(fastResult.match);
+        }
+        return fastResult;
+      } catch (err: any) {
+        // Only fall back to transaction on non-permission errors or if snapshot was slightly stale
+        const code = String(err?.code || "").toLowerCase();
+        if (code.includes("permission-denied") || code.includes("failed-precondition")) {
+          // Fall through to authoritative transaction to confirm exact server reason or sync
+        } else {
+          throw err;
+        }
+      }
+    }
 
     const txResult = await this.storage.runTransaction(async (tx) => {
       const match = await tx.getMatch(matchId);
       if (!match) {
         throw new MultiplayerError("MATCH_NOT_FOUND", `Match "${matchId}" not found.`);
       }
-
-      if (idempotencyId && match.processedMoveIds?.includes(idempotencyId)) {
-        return {
-          success: true,
-          match,
-          newPly: match.moves.length,
-          isGameOver: match.status === "COMPLETED" || match.status === "ABORTED",
-          san: match.moves[match.moves.length - 1] || "",
-        };
-      }
-
-      if (match.status !== "IN_PROGRESS") {
-        throw new MultiplayerError(
-          "MATCH_NOT_IN_PROGRESS",
-          `Cannot make move: match is currently "${match.status}".`
-        );
-      }
-
-      const isWhite = match.whitePlayer.id === playerId;
-      const isBlack = match.blackPlayer.id === playerId;
-      if (!isWhite && !isBlack) {
-        throw new MultiplayerError(
-          "NOT_A_PARTICIPANT",
-          `User "${playerId}" is not a participant in match "${matchId}".`
-        );
-      }
-
-      const moverColor: PlayerColor = isWhite ? "w" : "b";
-      if (match.currentTurn !== moverColor) {
-        throw new MultiplayerError(
-          "NOT_YOUR_TURN",
-          `It is not ${moverColor === "w" ? "White" : "Black"}'s turn.`
-        );
-      }
-
-      // Concurrency / Sequence check
-      const currentPly = match.moves.length;
-      if (expectedPly !== currentPly) {
-        throw new MultiplayerError(
-          "STALE_SEQUENCE_CONFLICT",
-          `Move conflict: client expected ply ${expectedPly}, but authoritative ply is ${currentPly}.`
-        );
-      }
-
-      // Reconstruct board position from authoritative FEN
-      let engine: Chess;
-      try {
-        engine = new Chess(match.fen);
-      } catch (err) {
-        throw new MultiplayerError(
-          "ILLEGAL_MOVE",
-          `Failed to load authoritative FEN "${match.fen}": ${String(err)}`
-        );
-      }
-
-      // Attempt the move on chess.js
-      let moveResult: any;
-      try {
-        moveResult = engine.move({
-          from,
-          to,
-          promotion: promotion || undefined,
-        });
-      } catch (err: any) {
-        throw new MultiplayerError(
-          "ILLEGAL_MOVE",
-          `Illegal move "${from}-${to}": ${err?.message || "Rejected by chess engine rules."}`
-        );
-      }
-
-      if (!moveResult) {
-        throw new MultiplayerError(
-          "ILLEGAL_MOVE",
-          `Illegal move "${from}-${to}" rejected by chess engine.`
-        );
-      }
-
-      const now = getServerNowMs();
-      const lastTurnTime = match.lastMoveAt ?? match.lastTurnTimestamp ?? match.startedAt ?? now;
-      const elapsedMs = Math.max(0, now - lastTurnTime);
-
-      let whiteTimeRemainingMs = match.whiteTimeRemainingMs;
-      let blackTimeRemainingMs = match.blackTimeRemainingMs;
-
-      if (moverColor === "w") {
-        whiteTimeRemainingMs = Math.max(0, whiteTimeRemainingMs - elapsedMs);
-      } else {
-        blackTimeRemainingMs = Math.max(0, blackTimeRemainingMs - elapsedMs);
-      }
-
-      // Reject moves if the moving player's clock has already expired
-      const moverTime = moverColor === "w" ? whiteTimeRemainingMs : blackTimeRemainingMs;
-      if (moverTime <= 0) {
-        throw new MultiplayerError(
-          "PLAYER_TIMEOUT",
-          `Time expired for ${moverColor === "w" ? "White" : "Black"}; move rejected.`
-        );
-      }
-
-      // Check game termination
-      let status: MatchStatus = "IN_PROGRESS";
-      let winner: PlayerColor | "draw" | null = null;
-      let endReason: string | undefined = undefined;
-
-      if (engine.isCheckmate()) {
-        status = "COMPLETED";
-        winner = moverColor;
-        endReason = "checkmate";
-      } else if (engine.isStalemate()) {
-        status = "COMPLETED";
-        winner = "draw";
-        endReason = "stalemate";
-      } else if (engine.isDraw()) {
-        status = "COMPLETED";
-        winner = "draw";
-        endReason = "draw";
-      }
-
-      const newMoves = [...match.moves, moveResult.san];
-      const newPly = newMoves.length;
-
-      const moveRecord: ChessMoveRecord = {
-        from,
-        to,
-        promotion,
-        san: moveResult.san,
-        ply: newPly,
-        color: moverColor,
-        timestamp: now,
-        whiteTimeRemainingMs,
-        blackTimeRemainingMs,
-      };
-
-      const nextTurn: PlayerColor = moverColor === "w" ? "b" : "w";
-
-      const updatedMatch: ChessMatch = {
-        ...match,
-        fen: engine.fen(),
-        moves: newMoves,
-        moveRecords: [...(match.moveRecords || []), moveRecord],
-        currentPly: newPly,
-        currentTurn: status === "COMPLETED" ? match.currentTurn : nextTurn,
-        lastMove: { from, to },
-        lastMoveAt: now,
-        lastTurnTimestamp: now,
-        whiteTimeRemainingMs,
-        blackTimeRemainingMs,
-        status,
-        winner,
-        endReason,
-        drawOffer: null, // clear any outstanding draw offer after a move
-        processedMoveIds: idempotencyId
-          ? [...(match.processedMoveIds || []).slice(-199), idempotencyId]
-          : match.processedMoveIds,
-        matchVersion: (match.matchVersion || match.moves.length) + 1,
-        completedAt: status === "COMPLETED" ? now : undefined,
-      };
-
-      await tx.setMatch(updatedMatch);
-
-      return {
-        success: true,
-        match: updatedMatch,
-        newPly,
-        isGameOver: status === "COMPLETED",
-        san: moveResult.san,
-      };
+      const res = this.buildMoveTransition(match, params);
+      await tx.setMatch(res.match);
+      return res;
     });
 
     if (txResult.isGameOver) {

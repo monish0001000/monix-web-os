@@ -28,6 +28,8 @@ import {
   Swords,
   X,
   Wifi,
+  ArrowUpDown,
+  MessageSquare,
   WifiOff,
   Handshake,
   Loader2,
@@ -518,7 +520,7 @@ const BoardSquare = memo(function BoardSquare({
   sq, piece, isSelected, isLegal, isHintFrom, isHintTo, isCheck,
   isLastMoveFrom, isLastMoveTo, isPremoveFrom, isPremoveTo,
   isDragTarget, isDragFrom, onPointerDown, onContextMenu,
-  squareBg, th,
+  squareBg, coordColor, fileLabel, rankLabel, th,
 }: {
   sq: Square; piece: { type: PieceSymbol; color: "w" | "b" } | null;
   isSelected: boolean; isLegal: boolean; isHintFrom: boolean; isHintTo: boolean;
@@ -527,7 +529,7 @@ const BoardSquare = memo(function BoardSquare({
   isDragTarget: boolean; isDragFrom: boolean;
   onPointerDown: (e: React.PointerEvent) => void;
   onContextMenu: (e: React.MouseEvent) => void;
-  squareBg: string; th: ThemeConfig;
+  squareBg: string; coordColor: string; fileLabel?: string; rankLabel?: string; th: ThemeConfig;
 }) {
   return (
     <div
@@ -537,6 +539,22 @@ const BoardSquare = memo(function BoardSquare({
       onPointerDown={onPointerDown}
       onContextMenu={onContextMenu}
     >
+      {rankLabel && (
+        <span
+          className="pointer-events-none absolute top-0.5 left-1 text-[9px] sm:text-[10px] font-bold leading-none select-none z-10"
+          style={{ color: coordColor }}
+        >
+          {rankLabel}
+        </span>
+      )}
+      {fileLabel && (
+        <span
+          className="pointer-events-none absolute bottom-0.5 right-1 text-[9px] sm:text-[10px] font-bold leading-none select-none z-10"
+          style={{ color: coordColor }}
+        >
+          {fileLabel}
+        </span>
+      )}
       {/* Last move highlight — rendered first so other overlays sit on top */}
       {(isLastMoveFrom || isLastMoveTo) && !isSelected && (
         <div
@@ -747,6 +765,8 @@ export default function MonixChess({
   const [isSubmittingMove, setIsSubmittingMove] = useState(false);
   const [onlineError, setOnlineError] = useState<string | null>(null);
   const [heartbeatTick, setHeartbeatTick] = useState(0);
+  const [boardFlipped, setBoardFlipped] = useState(false);
+  const [mobileChatOpen, setMobileChatOpen] = useState(false);
   const timeoutClaimedRef = useRef<string | null>(null);
 
   // ── Last-move highlighting ────────────────────────────────────────────────
@@ -939,7 +959,8 @@ export default function MonixChess({
 
   // ── Derived ────────────────────────────────────────────────────────────────
   const diff = DIFFICULTIES[gameState.diffIdx];
-  const isFlipped = (gameState.mode === "pve" && gameState.playerColor === "b") || (gameState.mode === "online" && gameState.playerColor === "b");
+  const baseFlipped = (gameState.mode === "pve" && gameState.playerColor === "b") || (gameState.mode === "online" && gameState.playerColor === "b");
+  const isFlipped = baseFlipped !== boardFlipped;
   const files = isFlipped ? ["h","g","f","e","d","c","b","a"] : ["a","b","c","d","e","f","g","h"];
   const ranks = isFlipped ? [1,2,3,4,5,6,7,8] : [8,7,6,5,4,3,2,1];
   const currentTurn = chess.turn();
@@ -1205,6 +1226,7 @@ export default function MonixChess({
                   promotion: autoPromo,
                   expectedPly: match.moves.length,
                   playerId: activeIdentity.id,
+                  currentMatch: match,
                 })
                 .catch(() => {
                   try {
@@ -1682,6 +1704,7 @@ export default function MonixChess({
           expectedPly,
           playerId: activeIdentity.id,
           idempotencyId: `${activeMatch.id}_${expectedPly}_${activeIdentity.id}_${Date.now()}`,
+          currentMatch: activeMatch,
         });
         const moveRtt = Math.max(1, Math.round(performance.now() - tMove0));
         setMyLatencyMs(moveRtt);
@@ -2468,28 +2491,28 @@ export default function MonixChess({
 
         <div className="relative z-10 w-full max-w-md pt-10 sm:pt-0">
           {/* Branding */}
-          <div className="text-center mb-7">
-            <div className="flex items-center justify-center gap-3 mb-1">
-              <div className="h-px w-8 bg-gradient-to-r from-transparent" style={{ backgroundImage: `linear-gradient(to right, transparent, ${th.accent})` }} />
-              <h1 className="text-4xl sm:text-5xl font-black tracking-[0.2em]" style={{ color: th.accent }}>MONIX</h1>
-              <div className="h-px w-8" style={{ backgroundImage: `linear-gradient(to left, transparent, ${th.accent})` }} />
-            </div>
-            <p className="text-[10px] font-mono tracking-[0.5em] uppercase" style={{ color: th.textMuted }}>Chess · Cyber Edition</p>
+          <div className="text-center mb-6">
+            <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight" style={{ color: th.textPrimary }}>
+              Play <span style={{ color: th.accent }}>Chess</span>
+            </h1>
+            <p className="text-xs mt-1" style={{ color: th.textMuted }}>
+              Real-time multiplayer, AI engine, and pass & play
+            </p>
           </div>
 
-          <div className="rounded-sm p-5 sm:p-6 space-y-5" style={{ background: th.surface, border: `1px solid ${th.surfaceBorder}` }}>
+          <div className="rounded-2xl p-5 sm:p-6 space-y-5 shadow-lg" style={{ background: th.surface, border: `1px solid ${th.surfaceBorder}` }}>
             {/* Mode */}
             <div>
-              <div className="text-[10px] font-mono tracking-widest uppercase mb-2.5" style={{ color: th.textAccent }}>// Mode</div>
+              <div className="text-[11px] font-semibold uppercase tracking-wider mb-2" style={{ color: th.textMuted }}>Game Mode</div>
               <div className="grid grid-cols-3 gap-2">
                 {(["pve", "pvp", "online"] as GameMode[]).map((m) => (
                   <button key={m} onClick={() => setGameState((gs) => ({ ...gs, mode: m }))}
-                    className="py-2.5 px-1 text-[11px] font-mono tracking-wider transition-all duration-150 flex items-center justify-center gap-1"
+                    className="py-2.5 px-2 rounded-xl text-xs font-semibold transition-all duration-150 flex items-center justify-center gap-1.5"
                     style={gameState.mode === m
                       ? { border: `1px solid ${th.accentBorder}`, background: th.accentBg, color: th.accentText }
                       : { border: `1px solid ${th.ctrlBorder}`, color: th.ctrlText, background: "transparent" }}
                   >
-                    {m === "pve" ? "vs AI" : m === "pvp" ? "LOCAL 2P" : <><Globe className="w-3 h-3" /> ONLINE</>}
+                    {m === "pve" ? "vs AI" : m === "pvp" ? "Pass & Play" : <><Globe className="w-3.5 h-3.5" /> Online</>}
                   </button>
                 ))}
               </div>
@@ -2498,16 +2521,16 @@ export default function MonixChess({
             {/* Color (PvE) */}
             {gameState.mode === "pve" && (
               <div>
-                <div className="text-[10px] font-mono tracking-widest uppercase mb-2.5" style={{ color: th.textAccent }}>// Play As</div>
+                <div className="text-[11px] font-semibold uppercase tracking-wider mb-2" style={{ color: th.textMuted }}>Play As</div>
                 <div className="grid grid-cols-2 gap-2">
                   {(["w","b"] as PlayerColor[]).map((c) => (
                     <button key={c} onClick={() => setGameState((gs) => ({ ...gs, playerColor: c }))}
-                      className="py-2.5 text-xs font-mono tracking-wider transition-all duration-150"
+                      className="py-2.5 rounded-xl text-xs font-semibold transition-all duration-150"
                       style={gameState.playerColor === c
                         ? { border: `1px solid ${th.accentBorder}`, background: th.accentBg, color: th.accentText }
                         : { border: `1px solid ${th.ctrlBorder}`, color: th.ctrlText, background: "transparent" }}
                     >
-                      {c === "w" ? "◻ WHITE" : "◼ BLACK"}
+                      {c === "w" ? "White" : "Black"}
                     </button>
                   ))}
                 </div>
@@ -2517,15 +2540,15 @@ export default function MonixChess({
             {/* Difficulty (PvE) */}
             {gameState.mode === "pve" && (
               <div>
-                <div className="text-[10px] font-mono tracking-widest uppercase mb-2.5" style={{ color: th.textAccent }}>
-                  // Difficulty — <span style={{ color: diff.hex }}>{diff.name.toUpperCase()}</span>
+                <div className="text-[11px] font-semibold uppercase tracking-wider mb-2" style={{ color: th.textMuted }}>
+                  Engine Strength — <span style={{ color: diff.hex }}>{diff.name}</span>
                 </div>
                 <div className="grid grid-cols-3 gap-1.5">
                   {DIFFICULTIES.map((d, i) => (
                     <button key={d.name} onClick={() => setGameState((gs) => ({ ...gs, diffIdx: i }))}
-                      className="py-2 text-[10px] font-mono tracking-wider transition-all duration-150"
+                      className="py-2 rounded-lg text-[11px] font-semibold transition-all duration-150"
                       style={gameState.diffIdx === i
-                        ? { border: `1px solid ${d.hex}`, color: d.hex, background: d.hex + "18", boxShadow: `0 0 12px ${d.hex}25` }
+                        ? { border: `1px solid ${d.hex}`, color: d.hex, background: d.hex + "18" }
                         : { border: `1px solid ${th.ctrlBorder}`, color: th.textMuted, background: "transparent" }}
                     >
                       {d.name}
@@ -2533,8 +2556,8 @@ export default function MonixChess({
                   ))}
                 </div>
                 {diff.tip && (
-                  <div className="mt-2 text-[10px] font-mono text-center" style={{ color: diff.hex + "cc" }}>
-                    ⚡ {diff.tip}
+                  <div className="mt-2 text-[11px] text-center" style={{ color: diff.hex }}>
+                    {diff.tip}
                   </div>
                 )}
               </div>
@@ -2544,8 +2567,8 @@ export default function MonixChess({
             {gameState.mode === "online" ? (
               <div className="space-y-4">
                 <div>
-                  <div className="text-[10px] font-mono tracking-widest uppercase mb-2" style={{ color: th.textAccent }}>
-                    // Time Control (All 7 Formats)
+                  <div className="text-[11px] font-semibold uppercase tracking-wider mb-2" style={{ color: th.textMuted }}>
+                    Time Control
                   </div>
                   <TimeControlSelector
                     selected={onlineTimeControl}
@@ -2584,17 +2607,17 @@ export default function MonixChess({
                   <div className="space-y-2">
                     <button
                       onClick={handleStartMatchmaking}
-                      className="w-full py-3.5 text-xs font-mono tracking-[0.25em] uppercase transition-all duration-200 hover:opacity-90 flex items-center justify-center gap-2"
-                      style={{ border: `1px solid ${th.accentBorder}`, background: th.accentBg, color: th.accentText }}
+                      className="w-full py-3.5 rounded-xl text-xs font-bold tracking-wide transition-all duration-150 hover:opacity-95 flex items-center justify-center gap-2 text-white shadow-sm"
+                      style={{ background: th.accent }}
                     >
-                      <Swords className="w-4 h-4" /> FIND OPPONENT
+                      <Swords className="w-4 h-4" /> Find Opponent
                     </button>
                     <button
                       onClick={() => setShowFriendsPanel(true)}
-                      className="w-full py-2.5 text-xs font-mono tracking-[0.2em] uppercase transition-all duration-200 hover:opacity-80 flex items-center justify-center gap-2"
+                      className="w-full py-2.5 rounded-xl text-xs font-semibold transition-all duration-150 hover:opacity-80 flex items-center justify-center gap-2"
                       style={{ border: `1px solid ${th.ctrlBorder}`, color: th.textSecondary, background: "transparent" }}
                     >
-                      <Users className="w-3.5 h-3.5" /> CHALLENGE A FRIEND
+                      <Users className="w-3.5 h-3.5" /> Challenge a Friend
                     </button>
                   </div>
                 )}
@@ -2602,19 +2625,19 @@ export default function MonixChess({
             ) : (
               /* Start PvE / Local 2P */
               <button onClick={startGame}
-                className="w-full py-3.5 text-xs font-mono tracking-[0.3em] uppercase transition-all duration-200 hover:opacity-90 active:scale-[0.99]"
-                style={{ border: `1px solid ${th.accentBorder}`, background: th.accentBg, color: th.accentText }}
+                className="w-full py-3.5 rounded-xl text-xs font-bold tracking-wide text-white transition-all duration-150 hover:opacity-95 active:scale-[0.99] shadow-sm"
+                style={{ background: th.accent }}
               >
-                INITIALIZE MATCH <ChevronRight className="inline w-3.5 h-3.5 -mt-0.5" />
+                Start Game <ChevronRight className="inline w-4 h-4 -mt-0.5" />
               </button>
             )}
 
             {onOpenDashboard && (
               <button onClick={onOpenDashboard}
-                className="w-full py-2.5 text-xs font-mono tracking-[0.2em] uppercase transition-all duration-200 hover:opacity-80 flex items-center justify-center gap-1.5 mt-2"
+                className="w-full py-2.5 rounded-xl text-xs font-semibold transition-all duration-150 hover:opacity-80 flex items-center justify-center gap-1.5 mt-1"
                 style={{ border: `1px solid ${th.ctrlBorder}`, color: th.textSecondary, background: "transparent" }}
               >
-                <Trophy className="w-3.5 h-3.5 text-amber-400" /> DASHBOARD & ARCHIVE
+                <Trophy className="w-3.5 h-3.5 text-amber-400" /> Home Hub & History
               </button>
             )}
           </div>
@@ -2705,13 +2728,14 @@ export default function MonixChess({
 
   const renderBoard = (overrideBoard?: ReturnType<Chess["board"]> | null) => {
     const source = overrideBoard ?? boardData;
+    const bottomRank = ranks[ranks.length - 1];
+    const leftFile = files[0];
     return (
       <div
-        className="grid border"
+        className="grid rounded-lg overflow-hidden border shadow-xl"
         style={{
           gridTemplateColumns: "repeat(8, 1fr)",
           borderColor: th.surfaceBorder,
-          boxShadow: theme === "dark" ? `0 0 40px ${th.accentBg}` : "0 4px 24px rgba(0,0,0,0.12)",
           width: "100%",
         }}
       >
@@ -2751,6 +2775,9 @@ export default function MonixChess({
                   }
                 }}
                 squareBg={isLight ? th.squareLight : th.squareDark}
+                coordColor={isLight ? th.squareDark : th.squareLight}
+                rankLabel={file === leftFile ? String(rank) : undefined}
+                fileLabel={rank === bottomRank ? file : undefined}
                 th={th}
               />
             );
@@ -2760,66 +2787,169 @@ export default function MonixChess({
     );
   };
 
+  const topSide: PlayerColor = isFlipped ? "w" : "b";
+  const bottomSide: PlayerColor = isFlipped ? "b" : "w";
+
+  const renderPlayerBar = (side: PlayerColor) => {
+    const isWhiteSide = side === "w";
+    const isActiveTurn = currentTurn === side && gameState.phase === "playing";
+    const timeSec = isWhiteSide ? timers.w : timers.b;
+    const isLowTime = isActiveTurn && timeSec <= 20;
+
+    const playerName = isOnline && activeMatch
+      ? (isWhiteSide ? activeMatch.whitePlayer.name : activeMatch.blackPlayer.name)
+      : gameState.mode === "pve"
+        ? (gameState.playerColor === side ? activeIdentity.name : `Monix AI (${diff.name})`)
+        : (isWhiteSide ? "White" : "Black");
+
+    const playerRating = isOnline && activeMatch
+      ? (isWhiteSide ? activeMatch.whitePlayer.rating : activeMatch.blackPlayer.rating)
+      : undefined;
+
+    const takenPieces = isWhiteSide ? captured.w : captured.b;
+    const myMat = takenPieces.reduce((s, p) => s + PIECE_VALUES[p], 0);
+    const oppMat = (isWhiteSide ? captured.b : captured.w).reduce((s, p) => s + PIECE_VALUES[p], 0);
+    const matAdv = Math.round((myMat - oppMat) / 100);
+
+    const isMe = isOnline ? myOnlineColor === side : gameState.mode === "pve" ? gameState.playerColor === side : false;
+    const oppConnected = activeMatch ? (isWhiteSide ? activeMatch.whiteConnected : activeMatch.blackConnected) : true;
+    const lat = isOnline && activeMatch
+      ? (isMe ? myLatencyMs : (isWhiteSide ? activeMatch.whiteLatencyMs : activeMatch.blackLatencyMs) ?? null)
+      : null;
+    const dotColor = !isOnline
+      ? undefined
+      : isMe
+        ? (isBrowserOffline ? "#f59e0b" : "#10b981")
+        : (oppConnected === false ? "#ef4444" : isOpponentStale ? "#f59e0b" : "#10b981");
+
+    const groupedCap = (["q", "r", "b", "n", "p"] as PieceSymbol[])
+      .map((t) => ({ type: t, count: takenPieces.filter((p) => p === t).length }))
+      .filter((x) => x.count > 0);
+
+    return (
+      <div
+        className="w-full flex items-center justify-between gap-2 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl border transition-colors"
+        style={{
+          background: th.surface,
+          borderColor: isLowTime ? "#dc2626" : isActiveTurn ? th.accentBorder : th.surfaceBorder,
+        }}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <div
+            className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-xs font-bold border shrink-0 relative"
+            style={{
+              background: isWhiteSide ? "#f8fafc" : "#1e293b",
+              color: isWhiteSide ? "#0f172a" : "#f8fafc",
+              borderColor: th.surfaceBorder,
+            }}
+          >
+            {isWhiteSide ? "♔" : "♚"}
+            {dotColor && (
+              <span
+                className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2"
+                style={{ background: dotColor, borderColor: th.surface }}
+              />
+            )}
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="text-xs sm:text-sm font-bold truncate" style={{ color: th.textPrimary }}>
+                {playerName}
+              </span>
+              {playerRating !== undefined && (
+                <span className="text-[10px] sm:text-[11px] font-semibold shrink-0" style={{ color: th.textMuted }}>
+                  ({playerRating})
+                </span>
+              )}
+              {isOnline && typeof lat === "number" && (
+                <span className="hidden sm:inline text-[10px] font-mono tabular-nums shrink-0" style={{ color: th.textMuted }}>
+                  {lat}ms
+                </span>
+              )}
+            </div>
+            {(groupedCap.length > 0 || matAdv > 0) && (
+              <div className="flex items-center gap-1 mt-0.5">
+                {groupedCap.map(({ type, count }) => (
+                  <div key={type} className="flex items-center">
+                    <div className="w-3.5 h-3.5">
+                      <PieceSVG type={type} color={isWhiteSide ? "b" : "w"} th={th} />
+                    </div>
+                    {count > 1 && <span className="text-[9px] font-mono" style={{ color: th.textMuted }}>×{count}</span>}
+                  </div>
+                ))}
+                {matAdv > 0 && (
+                  <span className="text-[10px] font-bold ml-0.5" style={{ color: th.accentText }}>+{matAdv}</span>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div
+          className={`px-2.5 sm:px-3 py-1 rounded-lg font-mono text-sm sm:text-base font-bold tabular-nums shrink-0 ${isLowTime ? "animate-pulse" : ""}`}
+          style={{
+            background: isLowTime ? "rgba(220,38,38,0.14)" : isActiveTurn ? th.accentBg : th.panel,
+            color: isLowTime ? "#dc2626" : playerTimerColor(side),
+          }}
+        >
+          {formatTime(timeSec)}
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="min-h-full flex flex-col" style={{ background: th.bg }}>
-      {/* Background grid */}
-      <div className="fixed inset-0 pointer-events-none overflow-hidden">
-        {theme === "dark" && Array.from({ length: 30 }).map((_, i) => (
-          <div key={i} className="absolute w-px top-0 bottom-0" style={{ left: `${(i + 1) * 3.33}%`, background: th.gridLine }} />
-        ))}
-      </div>
-
-      {/* ── Match Status Bar (compact when embedded in ChessApp to avoid duplicate headers) ── */}
+      {/* Compact Match Bar */}
       <header
-        className="relative z-10 flex items-center justify-between px-3 sm:px-4 py-2 gap-2 flex-wrap"
+        className="relative z-10 flex items-center justify-between px-3 sm:px-4 py-1.5 gap-2"
         style={{ borderBottom: `1px solid ${th.surfaceBorder}`, background: th.surface }}
       >
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex items-center gap-2">
           {!embeddedInChessApp && (
-            <>
-              <span className="text-lg sm:text-xl font-black tracking-[0.2em]" style={{ color: th.accent }}>MONIX</span>
-              <span className="text-[9px] font-mono hidden sm:inline" style={{ color: th.textMuted }}>CHESS</span>
-            </>
+            <span className="text-base font-black tracking-tight" style={{ color: th.accent }}>Monix Chess</span>
           )}
-          {gameState.mode === "pve" ? (
-            <span className="text-[9px] font-mono px-1.5 py-0.5 border" style={{ borderColor: diff.hex + "80", color: diff.hex }}>
-              {diff.name.toUpperCase()}
+          <span
+            className="text-[11px] font-semibold px-2 py-0.5 rounded-md flex items-center gap-1.5"
+            style={{ background: th.accentBg, color: th.accentText }}
+          >
+            {gameState.mode === "online" ? (
+              <>
+                {isOpponentStale ? <WifiOff className="w-3 h-3 text-amber-400" /> : <Wifi className="w-3 h-3 text-emerald-500" />}
+                Live Match
+              </>
+            ) : gameState.mode === "pve" ? (
+              `vs AI · ${diff.name}`
+            ) : (
+              "Pass & Play"
+            )}
+          </span>
+          {showCheckWarning && (
+            <span className="text-[11px] font-bold px-2 py-0.5 rounded-md animate-pulse"
+              style={{ color: th.checkBorder, background: th.checkBg }}>
+              Check!
             </span>
-          ) : gameState.mode === "online" ? (
-            <span className="text-[9px] font-mono px-1.5 py-0.5 border flex items-center gap-1" style={{ borderColor: th.accentBorder, color: th.accentText }}>
-              {isOpponentStale ? <WifiOff className="w-2.5 h-2.5 text-amber-400" /> : <Wifi className="w-2.5 h-2.5 text-emerald-400" />}
-              LIVE 1v1
-            </span>
-          ) : (
-            <span className="text-[9px] font-mono px-1.5 py-0.5 border" style={{ borderColor: th.accentBorder, color: th.accentText }}>2P</span>
           )}
         </div>
 
-        {/* Turn indicator + check warning */}
-        <div className="flex items-center gap-2">
-          {showCheckWarning && (
-            <div className="text-[10px] font-mono px-2 py-1 border animate-pulse"
-              style={{ borderColor: th.checkBorder, color: th.checkBorder, background: th.checkBg }}>
-              ⚡ CHECK!
-            </div>
-          )}
-          <div className="text-[10px] font-mono px-2 py-1 border"
-            style={currentTurn === "w"
-              ? { borderColor: th.accentBorder, color: th.accentText, background: th.accentBg }
-              : { borderColor: th.enemy + "80", color: th.enemy, background: th.enemyBg }}>
-            {currentTurn === "w" ? "◻ WHITE" : "◼ BLACK"}
-            {isAiThinking ? " [AI]" : isOnline ? (currentTurn === myOnlineColor ? " [YOU]" : " [OPP]") : ""}
-          </div>
-
+        <div className="flex items-center gap-1.5">
+          <Tip label="Flip board">
+            <button
+              onClick={() => setBoardFlipped((f) => !f)}
+              className="w-7 h-7 flex items-center justify-center rounded-lg border transition-opacity hover:opacity-80"
+              style={{ color: th.textSecondary, borderColor: th.ctrlBorder }}
+            >
+              <ArrowUpDown className="w-3.5 h-3.5" />
+            </button>
+          </Tip>
           <button
             onClick={() => setShowFriendsPanel(true)}
-            className="w-7 h-7 flex items-center justify-center rounded-sm transition-opacity hover:opacity-80"
-            style={{ color: th.accentText, border: `1px solid ${th.ctrlBorder}` }}
+            className="w-7 h-7 flex items-center justify-center rounded-lg border transition-opacity hover:opacity-80"
+            style={{ color: th.accentText, borderColor: th.ctrlBorder }}
             title="Friends & Social"
           >
             <Users className="w-3.5 h-3.5" />
           </button>
-
           {!embeddedInChessApp && (
             <>
               <NotificationCenterBell
@@ -2828,39 +2958,28 @@ export default function MonixChess({
                 onMarkAllRead={() => void notificationService.markAllAsRead(activeIdentity.id, notifications)}
                 onClear={(id) => void notificationService.clearNotification(activeIdentity.id, id)}
               />
-
-              {/* Operative Identity / Auth Pill */}
               <ChessAuthPill onOpenProfile={() => setShowProfileModal(true)} />
-
-              {/* Theme toggle */}
-              <Tip label={theme === "dark" ? "Switch to Light" : "Switch to Dark"}>
-                <button
-                  onClick={() => setTheme(t => t === "dark" ? "light" : "dark")}
-                  className="w-7 h-7 flex items-center justify-center rounded-sm transition-opacity hover:opacity-70"
-                  style={{ color: th.textSecondary, border: `1px solid ${th.ctrlBorder}` }}
-                >
-                  {theme === "dark" ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-                </button>
-              </Tip>
+              <button
+                onClick={() => setTheme(t => t === "dark" ? "light" : "dark")}
+                className="w-7 h-7 flex items-center justify-center rounded-lg border transition-opacity hover:opacity-70"
+                style={{ color: th.textSecondary, borderColor: th.ctrlBorder }}
+              >
+                {theme === "dark" ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+              </button>
             </>
           )}
-
-          <Tip label="Quit to Main Menu">
-            <button
-              onClick={handleQuit}
-              className="flex items-center gap-1 text-[10px] font-mono px-2 py-1.5 border transition-colors"
-              style={{ border: `1px solid ${th.ctrlBorder}`, color: th.ctrlText }}
-              onMouseEnter={e => { (e.currentTarget as HTMLElement).style.borderColor = "#ff444488"; (e.currentTarget as HTMLElement).style.color = "#ff4444"; }}
-              onMouseLeave={e => { (e.currentTarget as HTMLElement).style.borderColor = th.ctrlBorder; (e.currentTarget as HTMLElement).style.color = th.ctrlText; }}
-            >
-              <LogOut className="w-3 h-3" />
-              <span className="hidden sm:inline">QUIT</span>
-            </button>
-          </Tip>
+          <button
+            onClick={handleQuit}
+            className="flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-lg border transition-colors hover:border-red-500/60 hover:text-red-500"
+            style={{ borderColor: th.ctrlBorder, color: th.ctrlText }}
+          >
+            <LogOut className="w-3 h-3" />
+            <span className="hidden sm:inline">Quit</span>
+          </button>
         </div>
       </header>
 
-      {/* Real-time Connection & Ping Monitor (Active Online Matches) */}
+      {/* Only show ConnectionStatusBar when connection is actually degraded/reconnecting */}
       {isOnline && activeMatch && (() => {
         const nowMs = getServerNowMs();
         const isWhite = activeMatch.whitePlayer.id === activeIdentity.id;
@@ -2885,11 +3004,9 @@ export default function MonixChess({
         const myState: ConnectionState =
           isBrowserOffline
             ? "Reconnecting"
-            : myLastHeartbeatAt === null
-              ? "Connecting"
-              : myLatencyMs !== null && myLatencyMs >= 350
-                ? "Unstable Connection"
-                : "Online";
+            : myLatencyMs !== null && myLatencyMs >= 350
+              ? "Unstable Connection"
+              : "Online";
 
         const oppState: ConnectionState =
           oppConnected === false
@@ -2898,9 +3015,9 @@ export default function MonixChess({
               ? "Opponent Reconnecting"
               : typeof oppLat === "number" && oppLat >= 350
                 ? "Unstable Connection"
-                : oppLastHb
-                  ? "Online"
-                  : "Connecting";
+                : "Online";
+
+        if (myState === "Online" && oppState === "Online") return null;
 
         return (
           <ConnectionStatusBar
@@ -2965,312 +3082,286 @@ export default function MonixChess({
         </div>
       )}
 
-      {/* ── Main layout ── */}
-      <div className="relative z-10 flex-1 flex flex-col lg:flex-row gap-2.5 sm:gap-3 p-2 sm:p-3 lg:p-4 items-center lg:items-start justify-center overflow-x-hidden">
+      {/* ── Main Chess.com-style Responsive Layout ── */}
+      <div className="relative z-10 flex-1 flex flex-col lg:flex-row gap-3 lg:gap-4 p-2 sm:p-3 lg:p-4 items-center lg:items-start justify-center overflow-x-hidden">
+        {/* Board Column: Top Player Bar -> Square Board -> Bottom Player Bar */}
+        <div
+          className="w-full flex flex-col items-center gap-2"
+          style={{ maxWidth: "min(100%, 540px)" }}
+        >
+          {renderPlayerBar(topSide)}
 
-        {/* Left / top panel */}
-        <div className="w-full lg:w-48 xl:w-52 order-2 lg:order-1 flex flex-row lg:flex-col gap-2">
-          {/* Black timer */}
-          <div className="flex-1 lg:flex-none rounded-lg px-3 py-2.5 flex items-center justify-between transition-colors"
-            style={{
-              background: currentTurn === "b" && gameState.phase === "playing" && timers.b <= 20
-                ? "rgba(220, 38, 38, 0.12)"
-                : th.surface,
-              border: `1px solid ${currentTurn === "b" && gameState.phase === "playing" && timers.b <= 20 ? "#dc2626" : currentTurn === "b" && gameState.phase === "playing" ? th.accentBorder : th.surfaceBorder}`,
-            }}>
-            <div className="min-w-0 pr-2">
-              <div className="text-[10px] font-semibold uppercase tracking-wider truncate" style={{ color: th.textMuted }}>
-                ◼ {isOnline && activeMatch ? activeMatch.blackPlayer.name : "BLACK"}
-              </div>
-              {gameState.mode === "pvp" && (
-                <div className="text-[10px]" style={{ color: th.textMuted }}>Player 2</div>
-              )}
-              {isOnline && activeMatch?.blackPlayer.rating !== undefined && (
-                <div className="text-[10px]" style={{ color: th.textMuted }}>{activeMatch.blackPlayer.rating} Elo</div>
-              )}
-            </div>
-            <div
-              className={`text-base font-mono font-bold tabular-nums ${currentTurn === "b" && gameState.phase === "playing" && timers.b <= 20 ? "animate-pulse" : ""}`}
-              style={{ color: currentTurn === "b" && gameState.phase === "playing" && timers.b <= 20 ? "#dc2626" : playerTimerColor("b") }}
-            >
-              {formatTime(timers.b)}
-            </div>
+          <div className="w-full">
+            {renderBoard(gameState.phase === "review" ? reviewBoard : undefined)}
           </div>
 
-          {/* Captured by white (black pieces taken) */}
-          <div className="hidden lg:block">
-            <CapturedPanel pieces={captured.w} label="WHITE TOOK" th={th} />
-          </div>
-        </div>
+          {renderPlayerBar(bottomSide)}
 
-        {/* Board column */}
-        <div className="order-1 lg:order-2 w-full flex flex-col items-center px-0.5 sm:px-0" style={{ maxWidth: "min(100%, 540px)" }}>
-          {/* File labels top */}
-          <div className="flex w-full mb-0.5 pl-[14px] sm:pl-[20px] pr-[14px] sm:pr-[20px]">
-            {files.map((f) => (
-              <div key={f} className="flex-1 text-center text-[9px] font-mono" style={{ color: th.textMuted }}>{f}</div>
-            ))}
-          </div>
-
-          <div className="flex w-full">
-            {/* Rank labels left */}
-            <div className="flex flex-col justify-around mr-0.5 w-[14px] sm:w-[20px] shrink-0">
-              {ranks.map((r) => (
-                <div key={r} className="text-[9px] font-mono text-right pr-0.5 sm:pr-1 leading-none" style={{ color: th.textMuted }}>{r}</div>
-              ))}
-            </div>
-
-            {/* Board */}
-            <div className="flex-1 min-w-0">{renderBoard(gameState.phase === "review" ? reviewBoard : undefined)}</div>
-
-            {/* Rank labels right */}
-            <div className="flex flex-col justify-around ml-0.5 w-[14px] sm:w-[20px] shrink-0">
-              {ranks.map((r) => (
-                <div key={r} className="text-[9px] font-mono pl-0.5 sm:pl-1 leading-none" style={{ color: th.textMuted }}>{r}</div>
-              ))}
-            </div>
-          </div>
-
-          {/* File labels bottom */}
-          <div className="flex w-full mt-0.5 pl-[14px] sm:pl-[20px] pr-[14px] sm:pr-[20px]">
-            {files.map((f) => (
-              <div key={f} className="flex-1 text-center text-[9px] font-mono" style={{ color: th.textMuted }}>{f}</div>
-            ))}
-          </div>
-
-          {/* Controls */}
-          <div className="flex gap-1.5 mt-3 flex-wrap justify-center">
+          {/* Mobile Action Bar (below board on < lg) */}
+          <div className="lg:hidden w-full flex flex-wrap items-center justify-center gap-1.5 pt-0.5">
             {gameState.phase === "review" ? (
               <>
-                <Tip label="Previous move">
-                  <button
-                    onClick={reviewPrev}
-                    disabled={reviewIdx < 0}
-                    className="flex items-center gap-1 px-3 py-2 text-[10px] font-mono border transition-all disabled:opacity-30 disabled:cursor-not-allowed"
-                    style={{ border: `1px solid ${th.ctrlBorder}`, color: th.ctrlText }}
-                    onMouseEnter={e => { const el = e.currentTarget as HTMLElement; el.style.borderColor = th.ctrlHoverBorder; el.style.color = th.ctrlHoverText; }}
-                    onMouseLeave={e => { const el = e.currentTarget as HTMLElement; el.style.borderColor = th.ctrlBorder; el.style.color = th.ctrlText; }}
-                  >
-                    <ChevronLeft className="w-3 h-3" /> PREV
-                  </button>
-                </Tip>
-                <div className="flex items-center justify-center px-4 py-2 text-[10px] font-mono border"
-                  style={{ border: `1px solid ${th.surfaceBorder}`, color: th.textMuted }}>
-                  MOVE {reviewIdx + 1} / {reviewSnaps.length}
-                </div>
-                <Tip label="Next move">
-                  <button
-                    onClick={reviewNext}
-                    disabled={reviewIdx >= reviewSnaps.length - 1}
-                    className="flex items-center gap-1 px-3 py-2 text-[10px] font-mono border transition-all disabled:opacity-30 disabled:cursor-not-allowed"
-                    style={{ border: `1px solid ${th.ctrlBorder}`, color: th.ctrlText }}
-                    onMouseEnter={e => { const el = e.currentTarget as HTMLElement; el.style.borderColor = th.ctrlHoverBorder; el.style.color = th.ctrlHoverText; }}
-                    onMouseLeave={e => { const el = e.currentTarget as HTMLElement; el.style.borderColor = th.ctrlBorder; el.style.color = th.ctrlText; }}
-                  >
-                    NEXT <ChevronRight className="w-3 h-3" />
-                  </button>
-                </Tip>
-                <Tip label="Exit review mode">
-                  <button
-                    onClick={exitReview}
-                    className="flex items-center gap-1 px-3 py-2 text-[10px] font-mono border transition-all hover:opacity-80 ml-2"
-                    style={{ border: `1px solid ${th.accentBorder}`, color: th.accentText, background: th.accentBg }}
-                  >
-                    <X className="w-3 h-3" /> EXIT
-                  </button>
-                </Tip>
+                <button
+                  onClick={reviewPrev}
+                  disabled={reviewIdx < 0}
+                  className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold border disabled:opacity-30"
+                  style={{ borderColor: th.ctrlBorder, color: th.ctrlText, background: th.surface }}
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" /> Prev
+                </button>
+                <span className="px-2.5 py-1.5 text-xs font-mono" style={{ color: th.textMuted }}>
+                  {reviewIdx + 1}/{reviewSnaps.length}
+                </span>
+                <button
+                  onClick={reviewNext}
+                  disabled={reviewIdx >= reviewSnaps.length - 1}
+                  className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold border disabled:opacity-30"
+                  style={{ borderColor: th.ctrlBorder, color: th.ctrlText, background: th.surface }}
+                >
+                  Next <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={exitReview}
+                  className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold border"
+                  style={{ borderColor: th.accentBorder, color: th.accentText, background: th.accentBg }}
+                >
+                  <X className="w-3.5 h-3.5" /> Exit
+                </button>
               </>
             ) : (
               <>
                 {gameState.mode !== "online" && (
-                  <Tip label="Undo last move">
-                    <button
-                      onClick={handleUndo}
-                      disabled={chess.history().length === 0 || isAiThinking}
-                      className="flex items-center gap-1 px-3 py-2 text-[10px] font-mono border transition-all disabled:opacity-30 disabled:cursor-not-allowed"
-                      style={{ border: `1px solid ${th.ctrlBorder}`, color: th.ctrlText }}
-                      onMouseEnter={e => { const el = e.currentTarget as HTMLElement; el.style.borderColor = th.ctrlHoverBorder; el.style.color = th.ctrlHoverText; }}
-                      onMouseLeave={e => { const el = e.currentTarget as HTMLElement; el.style.borderColor = th.ctrlBorder; el.style.color = th.ctrlText; }}
-                    >
-                      <RotateCcw className="w-3 h-3" /> UNDO
-                    </button>
-                  </Tip>
+                  <button
+                    onClick={handleUndo}
+                    disabled={chess.history().length === 0 || isAiThinking}
+                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border disabled:opacity-30"
+                    style={{ borderColor: th.ctrlBorder, color: th.ctrlText, background: th.surface }}
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" /> Undo
+                  </button>
                 )}
                 {gameState.mode === "pve" && (
-                  <Tip label="Show best move hint">
-                    <button
-                      onClick={handleHint}
-                      disabled={!isPlayerTurn() || isAiThinking}
-                      className="flex items-center gap-1 px-3 py-2 text-[10px] font-mono border transition-all disabled:opacity-30 disabled:cursor-not-allowed"
-                      style={{ border: `1px solid ${th.ctrlBorder}`, color: th.ctrlText }}
-                      onMouseEnter={e => { const el = e.currentTarget as HTMLElement; el.style.borderColor = "#d97706"; el.style.color = "#d97706"; }}
-                      onMouseLeave={e => { const el = e.currentTarget as HTMLElement; el.style.borderColor = th.ctrlBorder; el.style.color = th.ctrlText; }}
-                    >
-                      <Lightbulb className="w-3 h-3" /> HINT
-                    </button>
-                  </Tip>
+                  <button
+                    onClick={handleHint}
+                    disabled={!isPlayerTurn() || isAiThinking}
+                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border disabled:opacity-30"
+                    style={{ borderColor: th.ctrlBorder, color: th.ctrlText, background: th.surface }}
+                  >
+                    <Lightbulb className="w-3.5 h-3.5" /> Hint
+                  </button>
                 )}
                 {gameState.mode === "online" && (
-                  <Tip label={outgoingDrawOffer ? "Draw offer pending" : "Offer a draw to opponent"}>
-                    <button
-                      onClick={handleOfferDraw}
-                      disabled={outgoingDrawOffer || incomingDrawOffer}
-                      className="flex items-center gap-1 px-3 py-2 text-[10px] font-mono border transition-all disabled:opacity-40"
-                      style={{ border: `1px solid ${th.ctrlBorder}`, color: th.ctrlText }}
-                      onMouseEnter={e => { const el = e.currentTarget as HTMLElement; el.style.borderColor = th.ctrlHoverBorder; el.style.color = th.ctrlHoverText; }}
-                      onMouseLeave={e => { const el = e.currentTarget as HTMLElement; el.style.borderColor = th.ctrlBorder; el.style.color = th.ctrlText; }}
-                    >
-                      <Handshake className="w-3 h-3" /> {outgoingDrawOffer ? "DRAW SENT" : "DRAW"}
-                    </button>
-                  </Tip>
-                )}
-                <Tip label="Resign current game">
                   <button
-                    onClick={handleResign}
-                    disabled={isAiThinking}
-                    className="flex items-center gap-1 px-3 py-2 text-[10px] font-mono border transition-all disabled:opacity-30"
-                    style={{ border: `1px solid ${th.ctrlBorder}`, color: th.ctrlText }}
-                    onMouseEnter={e => { const el = e.currentTarget as HTMLElement; el.style.borderColor = "#ef444488"; el.style.color = "#ef4444"; }}
-                    onMouseLeave={e => { const el = e.currentTarget as HTMLElement; el.style.borderColor = th.ctrlBorder; el.style.color = th.ctrlText; }}
+                    onClick={handleOfferDraw}
+                    disabled={outgoingDrawOffer || incomingDrawOffer}
+                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border disabled:opacity-40"
+                    style={{ borderColor: th.ctrlBorder, color: th.ctrlText, background: th.surface }}
                   >
-                    <Flag className="w-3 h-3" /> RESIGN
+                    <Handshake className="w-3.5 h-3.5" /> {outgoingDrawOffer ? "Sent" : "Draw"}
                   </button>
-                </Tip>
+                )}
+                <button
+                  onClick={handleResign}
+                  disabled={isAiThinking}
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border disabled:opacity-30"
+                  style={{ borderColor: th.ctrlBorder, color: th.ctrlText, background: th.surface }}
+                >
+                  <Flag className="w-3.5 h-3.5" /> Resign
+                </button>
                 {gameState.mode !== "online" && (
-                  <Tip label="Restart with same settings">
-                    <button
-                      onClick={handleReset}
-                      className="flex items-center gap-1 px-3 py-2 text-[10px] font-mono border transition-all"
-                      style={{ border: `1px solid ${th.ctrlBorder}`, color: th.ctrlText }}
-                      onMouseEnter={e => { const el = e.currentTarget as HTMLElement; el.style.borderColor = "#a855f788"; el.style.color = "#a855f7"; }}
-                      onMouseLeave={e => { const el = e.currentTarget as HTMLElement; el.style.borderColor = th.ctrlBorder; el.style.color = th.ctrlText; }}
-                    >
-                      <RefreshCw className="w-3 h-3" /> RESET
-                    </button>
-                  </Tip>
+                  <button
+                    onClick={handleReset}
+                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border"
+                    style={{ borderColor: th.ctrlBorder, color: th.ctrlText, background: th.surface }}
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" /> Reset
+                  </button>
+                )}
+                <button
+                  onClick={() => setLogExpanded((v) => !v)}
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border"
+                  style={{ borderColor: logExpanded ? th.accentBorder : th.ctrlBorder, color: logExpanded ? th.accentText : th.ctrlText, background: th.surface }}
+                >
+                  <Clock className="w-3.5 h-3.5" /> Moves ({moveHistory.length})
+                </button>
+                {isOnline && activeMatch && (
+                  <button
+                    onClick={() => setMobileChatOpen((v) => !v)}
+                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border"
+                    style={{ borderColor: mobileChatOpen ? th.accentBorder : th.ctrlBorder, color: mobileChatOpen ? th.accentText : th.ctrlText, background: th.surface }}
+                  >
+                    <MessageSquare className="w-3.5 h-3.5" /> Chat
+                  </button>
                 )}
               </>
             )}
           </div>
 
-          {/* Mobile: captured + log (collapsible) */}
-          <div className="lg:hidden w-full mt-3 space-y-2">
-            <div className="grid grid-cols-2 gap-2">
-              <CapturedPanel pieces={captured.w} label="WHITE TOOK" th={th} />
-              <CapturedPanel pieces={captured.b} label="BLACK TOOK" th={th} />
+          {/* Mobile collapsible Moves & Chat */}
+          {logExpanded && (
+            <div className="lg:hidden w-full rounded-xl border p-2.5" style={{ background: th.surface, borderColor: th.surfaceBorder }}>
+              <div ref={mobileHistoryRef} className="overflow-y-auto max-h-36">
+                {moveHistory.length === 0 ? (
+                  <span className="text-xs" style={{ color: th.textMuted }}>No moves yet</span>
+                ) : (
+                  Array.from({ length: Math.ceil(moveHistory.length / 2) }).map((_, i) => (
+                    <div key={i} className="flex gap-3 text-xs font-mono py-0.5">
+                      <span className="w-6" style={{ color: th.textMuted }}>{i + 1}.</span>
+                      <span style={{ color: th.textPrimary }} className="w-14 font-semibold">{moveHistory[i * 2]}</span>
+                      <span style={{ color: th.textSecondary }}>{moveHistory[i * 2 + 1] ?? ""}</span>
+                    </div>
+                  ))
+                )}
+              </div>
             </div>
+          )}
 
-            <div className="rounded-sm" style={{ background: th.surface, border: `1px solid ${th.surfaceBorder}` }}>
-              <button
-                onClick={() => setLogExpanded(!logExpanded)}
-                className="w-full flex items-center justify-between px-3 py-2"
-              >
-                <span className="text-[10px] font-mono tracking-widest uppercase" style={{ color: th.textAccent }}>
-                  // Move Log ({moveHistory.length} moves)
-                </span>
-                {logExpanded ? <ChevronUp className="w-3 h-3" style={{ color: th.textMuted }} /> : <ChevronDown className="w-3 h-3" style={{ color: th.textMuted }} />}
-              </button>
-              {logExpanded && (
-                <div ref={mobileHistoryRef} className="px-3 pb-3 overflow-y-auto max-h-36">
-                  {moveHistory.length === 0 ? (
-                    <span className="text-[10px] font-mono" style={{ color: th.textMuted }}>No moves yet</span>
-                  ) : (
-                    Array.from({ length: Math.ceil(moveHistory.length / 2) }).map((_, i) => (
-                      <div key={i} className="flex gap-2 text-[10px] font-mono py-0.5">
-                        <span className="w-5" style={{ color: th.textMuted }}>{i + 1}.</span>
-                        <span style={{ color: th.accentText }} className="w-10">{moveHistory[i * 2]}</span>
-                        <span style={{ color: th.enemy }}>{moveHistory[i * 2 + 1] ?? ""}</span>
-                      </div>
-                    ))
-                  )}
-                </div>
-              )}
-            </div>
-
-            {isOnline && activeMatch && (
+          {isOnline && activeMatch && mobileChatOpen && (
+            <div className="lg:hidden w-full">
               <MatchChatPanel
                 matchId={activeMatch.id}
                 myUserId={activeIdentity.id}
                 myDisplayName={activeIdentity.name}
-                compact
                 isMatchEnded={activeMatch.status === "COMPLETED" || activeMatch.status === "ABORTED"}
                 onChatCommand={handleChatCommand}
                 onNewOpponentMessage={handleNewOpponentChatMessage}
               />
-            )}
-          </div>
+            </div>
+          )}
         </div>
 
-        {/* Right panel */}
-        <div className={`w-full ${isOnline ? "lg:w-64 xl:w-72" : "lg:w-48 xl:w-52"} order-3 flex flex-col gap-2`}>
-          {/* White timer */}
-          <div className="flex-1 lg:flex-none rounded-lg px-3 py-2.5 flex items-center justify-between transition-colors"
-            style={{
-              background: currentTurn === "w" && gameState.phase === "playing" && timers.w <= 20
-                ? "rgba(220, 38, 38, 0.12)"
-                : th.surface,
-              border: `1px solid ${currentTurn === "w" && gameState.phase === "playing" && timers.w <= 20 ? "#dc2626" : currentTurn === "w" && gameState.phase === "playing" ? th.accentBorder : th.surfaceBorder}`,
-            }}>
-            <div className="min-w-0 pr-2">
-              <div className="text-[10px] font-semibold uppercase tracking-wider truncate" style={{ color: th.textMuted }}>
-                ◻ {isOnline && activeMatch ? activeMatch.whitePlayer.name : "WHITE"}
-              </div>
-              {gameState.mode === "pvp" && (
-                <div className="text-[10px]" style={{ color: th.textMuted }}>Player 1</div>
-              )}
-              {isOnline && activeMatch?.whitePlayer.rating !== undefined && (
-                <div className="text-[10px]" style={{ color: th.textMuted }}>{activeMatch.whitePlayer.rating} Elo</div>
-              )}
-            </div>
-            <div
-              className={`text-base font-mono font-bold tabular-nums ${currentTurn === "w" && gameState.phase === "playing" && timers.w <= 20 ? "animate-pulse" : ""}`}
-              style={{ color: currentTurn === "w" && gameState.phase === "playing" && timers.w <= 20 ? "#dc2626" : playerTimerColor("w") }}
-            >
-              {formatTime(timers.w)}
-            </div>
+        {/* Desktop Right Sidebar (Actions + Moves + Live Chat) */}
+        <div className="hidden lg:flex w-80 xl:w-[340px] flex-col gap-3 shrink-0">
+          {/* Action Buttons Card */}
+          <div
+            className="rounded-xl border p-2.5 flex flex-wrap gap-1.5"
+            style={{ background: th.surface, borderColor: th.surfaceBorder }}
+          >
+            {gameState.phase === "review" ? (
+              <>
+                <button
+                  onClick={reviewPrev}
+                  disabled={reviewIdx < 0}
+                  className="flex-1 flex items-center justify-center gap-1 py-2 rounded-lg text-xs font-semibold border disabled:opacity-30"
+                  style={{ borderColor: th.ctrlBorder, color: th.ctrlText }}
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" /> Prev
+                </button>
+                <div className="flex items-center justify-center px-2.5 text-xs font-mono" style={{ color: th.textMuted }}>
+                  {reviewIdx + 1}/{reviewSnaps.length}
+                </div>
+                <button
+                  onClick={reviewNext}
+                  disabled={reviewIdx >= reviewSnaps.length - 1}
+                  className="flex-1 flex items-center justify-center gap-1 py-2 rounded-lg text-xs font-semibold border disabled:opacity-30"
+                  style={{ borderColor: th.ctrlBorder, color: th.ctrlText }}
+                >
+                  Next <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={exitReview}
+                  className="px-3 py-2 rounded-lg text-xs font-semibold border"
+                  style={{ borderColor: th.accentBorder, color: th.accentText, background: th.accentBg }}
+                >
+                  Exit
+                </button>
+              </>
+            ) : (
+              <>
+                {gameState.mode !== "online" && (
+                  <button
+                    onClick={handleUndo}
+                    disabled={chess.history().length === 0 || isAiThinking}
+                    className="flex-1 flex items-center justify-center gap-1 py-2 rounded-lg text-xs font-semibold border disabled:opacity-30 hover:opacity-80"
+                    style={{ borderColor: th.ctrlBorder, color: th.ctrlText }}
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" /> Undo
+                  </button>
+                )}
+                {gameState.mode === "pve" && (
+                  <button
+                    onClick={handleHint}
+                    disabled={!isPlayerTurn() || isAiThinking}
+                    className="flex-1 flex items-center justify-center gap-1 py-2 rounded-lg text-xs font-semibold border disabled:opacity-30 hover:opacity-80"
+                    style={{ borderColor: th.ctrlBorder, color: th.ctrlText }}
+                  >
+                    <Lightbulb className="w-3.5 h-3.5" /> Hint
+                  </button>
+                )}
+                {gameState.mode === "online" && (
+                  <button
+                    onClick={handleOfferDraw}
+                    disabled={outgoingDrawOffer || incomingDrawOffer}
+                    className="flex-1 flex items-center justify-center gap-1 py-2 rounded-lg text-xs font-semibold border disabled:opacity-40 hover:opacity-80"
+                    style={{ borderColor: th.ctrlBorder, color: th.ctrlText }}
+                  >
+                    <Handshake className="w-3.5 h-3.5" /> {outgoingDrawOffer ? "Draw Sent" : "Draw"}
+                  </button>
+                )}
+                <button
+                  onClick={handleResign}
+                  disabled={isAiThinking}
+                  className="flex-1 flex items-center justify-center gap-1 py-2 rounded-lg text-xs font-semibold border disabled:opacity-30 hover:border-red-500/60 hover:text-red-500"
+                  style={{ borderColor: th.ctrlBorder, color: th.ctrlText }}
+                >
+                  <Flag className="w-3.5 h-3.5" /> Resign
+                </button>
+                {gameState.mode !== "online" && (
+                  <button
+                    onClick={handleReset}
+                    className="flex-1 flex items-center justify-center gap-1 py-2 rounded-lg text-xs font-semibold border hover:opacity-80"
+                    style={{ borderColor: th.ctrlBorder, color: th.ctrlText }}
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" /> Reset
+                  </button>
+                )}
+              </>
+            )}
           </div>
 
-          {/* Captured by black */}
-          <div className="hidden lg:block">
-            <CapturedPanel pieces={captured.b} label="BLACK TOOK" th={th} />
-          </div>
-
-          {/* Move log — desktop */}
-          <div className="hidden lg:flex flex-col rounded-sm flex-1" style={{ background: th.surface, border: `1px solid ${th.surfaceBorder}`, minHeight: "180px" }}>
-            <div className="px-3 pt-2.5 pb-1.5 border-b text-[10px] font-mono tracking-widest uppercase flex items-center gap-1.5"
-              style={{ borderColor: th.surfaceBorder, color: th.textAccent }}>
-              <Clock className="w-3 h-3" />
-              Move Log
+          {/* Moves Table */}
+          <div className="flex flex-col rounded-xl border overflow-hidden" style={{ background: th.surface, borderColor: th.surfaceBorder }}>
+            <div className="px-3.5 py-2.5 border-b text-xs font-bold flex items-center justify-between"
+              style={{ borderColor: th.surfaceBorder, color: th.textPrimary }}>
+              <span className="flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5" style={{ color: th.accent }} />
+                Moves
+              </span>
+              <span className="text-[11px] font-normal" style={{ color: th.textMuted }}>
+                {moveHistory.length} ply
+              </span>
             </div>
-            <div ref={desktopHistoryRef} className="flex-1 p-2 overflow-y-auto" style={{ maxHeight: "240px" }}>
+            <div ref={desktopHistoryRef} className="p-2.5 overflow-y-auto" style={{ height: isOnline ? "200px" : "300px" }}>
               {moveHistory.length === 0 ? (
-                <span className="text-[10px] font-mono" style={{ color: th.textMuted }}>No moves yet.</span>
+                <div className="h-full flex items-center justify-center text-xs" style={{ color: th.textMuted }}>
+                  Make your first move
+                </div>
               ) : (
                 Array.from({ length: Math.ceil(moveHistory.length / 2) }).map((_, i) => (
-                  <div key={i} className="flex gap-2 text-[10px] font-mono py-[3px] hover:bg-white/5 rounded-sm px-1">
-                    <span className="w-5 shrink-0" style={{ color: th.textMuted }}>{i + 1}.</span>
-                    <span className="w-10 shrink-0" style={{ color: th.accentText }}>{moveHistory[i * 2]}</span>
-                    <span style={{ color: th.enemy }}>{moveHistory[i * 2 + 1] ?? ""}</span>
+                  <div
+                    key={i}
+                    className="grid grid-cols-[28px_1fr_1fr] items-center text-xs font-mono py-1 px-2 rounded-md"
+                    style={{ background: i % 2 === 1 ? th.panel : "transparent" }}
+                  >
+                    <span style={{ color: th.textMuted }}>{i + 1}.</span>
+                    <span className="font-semibold" style={{ color: th.textPrimary }}>{moveHistory[i * 2]}</span>
+                    <span className="font-semibold" style={{ color: th.textSecondary }}>{moveHistory[i * 2 + 1] ?? ""}</span>
                   </div>
                 ))
               )}
             </div>
-            <div className="px-3 py-2 border-t text-[10px] font-mono" style={{ borderColor: th.surfaceBorder, color: th.textMuted }}>
-              {moveHistory.length} moves{gameState.mode === "pve" ? ` · Depth ${diff.depth}` : gameState.mode === "online" ? " · Authoritative Sync" : ""}
-            </div>
           </div>
 
+          {/* Live Match Chat */}
           {isOnline && activeMatch && (
-            <div className="hidden lg:block">
-              <MatchChatPanel
-                matchId={activeMatch.id}
-                myUserId={activeIdentity.id}
-                myDisplayName={activeIdentity.name}
-                isMatchEnded={activeMatch.status === "COMPLETED" || activeMatch.status === "ABORTED"}
-                onChatCommand={handleChatCommand}
-                onNewOpponentMessage={handleNewOpponentChatMessage}
-              />
-            </div>
+            <MatchChatPanel
+              matchId={activeMatch.id}
+              myUserId={activeIdentity.id}
+              myDisplayName={activeIdentity.name}
+              isMatchEnded={activeMatch.status === "COMPLETED" || activeMatch.status === "ABORTED"}
+              onChatCommand={handleChatCommand}
+              onNewOpponentMessage={handleNewOpponentChatMessage}
+            />
           )}
         </div>
       </div>
