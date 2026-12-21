@@ -43,6 +43,11 @@ export const CYBER_APP_THEMES: Record<string, { color: string; bg: string; label
     bg: "rgba(251, 146, 60, 0.14)",
     label: "MONIX Market",
   },
+  heartlike: {
+    color: "#f43f5e",
+    bg: "rgba(244, 63, 94, 0.16)",
+    label: "Like MONIX OS",
+  },
   github: {
     color: "#e2e8f0",
     bg: "rgba(226, 232, 240, 0.12)",
@@ -376,6 +381,25 @@ export default function CyberAppIcon({
           <path d="M12 6.5 C12 4.2, 16 3, 18 4.2 C16.4 6.5, 13.8 7, 12 6.5 Z" fill="#22c55e" />
           <line x1="12" y1="6.5" x2="12" y2="3.5" stroke="#a16207" strokeWidth="1.4" strokeLinecap="round" />
           <circle cx="9.6" cy="11.2" r="1.1" fill="#ffedd5" opacity="0.7" />
+        </svg>
+      );
+
+    case "heartlike":
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          width={size}
+          height={size}
+          fill="none"
+          className={className}
+          style={glowStyle}
+        >
+          <path
+            d="M12 20.5s-7-4.35-7-9.5a4.5 4.5 0 0 1 7-3.74A4.5 4.5 0 0 1 19 11c0 5.15-7 9.5-7 9.5z"
+            fill="#f43f5e"
+            stroke="#fda4af"
+            strokeWidth="1.2"
+          />
         </svg>
       );
 

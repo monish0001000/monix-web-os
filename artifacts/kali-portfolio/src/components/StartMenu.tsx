@@ -42,6 +42,7 @@ const APPS: AppEntry[] = [
   { id: "securecomm",      label: "MONIX-COMM",   category: "intel",    desc: "Encrypted Comms" },
   { id: "portfolio",       label: "Credentials",  category: "dev",      desc: "Operative Dossier" },
   { id: "fruitshop",       label: "Fruit Shop",   category: "dev",      desc: "MONIX Market Storefront & Lab" },
+  { id: "heartlike",       label: "Like OS",      category: "system",   desc: "Support MONIX WebOS" },
   { id: "taskmanager",     label: "Telemetry",    category: "system",   desc: "Kernel Monitor & CPU" },
   { id: "settings",        label: "Settings",     category: "system",   desc: "System Overdrive" },
 

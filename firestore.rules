@@ -336,6 +336,15 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // ── OS Global Like Counter ──────────────────────────────────────────────
+    match /os_stats/{docId} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn() &&
+        request.resource.data.totalLikes is int &&
+        request.resource.data.totalLikes >= 0;
+      allow delete: if false;
+    }
+
     // ── Default Deny ────────────────────────────────────────────────────────
     match /{document=**} {
       allow read, write: if false;

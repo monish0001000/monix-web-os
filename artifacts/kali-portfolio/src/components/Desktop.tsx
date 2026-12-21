@@ -24,6 +24,7 @@ import CodePadApp from "./CodePadApp";
 import SecureCommApp from "./SecureCommApp";
 import DossierApp from "./DossierApp";
 import RedTeamApp from "./RedTeamApp";
+import HeartLikeApp from "./HeartLikeApp";
 import RightClickMenu from "./RightClickMenu";
 import { playClickSound, playCloseSound } from "@/utils/SoundEngine";
 import MediaViewerApp, { type MediaType } from "./MediaViewerApp";
@@ -39,6 +40,7 @@ const PROCESS_INFO: Record<string, { name: string; icon: string }> = {
   github:          { name: "GitHub Nexus",      icon: "github" },
   portfolio:       { name: "Operative Dossier", icon: "portfolio" },
   fruitshop:       { name: "MONIX Market",      icon: "fruitshop" },
+  heartlike:       { name: "Like MONIX OS",     icon: "heartlike" },
   browser:         { name: "NetRunner Browser", icon: "browser" },
   wallpaperpicker: { name: "Holo Wallpapers",   icon: "wallpaperpicker" },
   sentinel:        { name: "Sentinel SOC",      icon: "sentinel" },
@@ -75,6 +77,7 @@ const WINDOW_LABELS: Record<string, string> = {
   github:          "GitHub",
   portfolio:       "Portfolio",
   fruitshop:       "MONIX Market — Fruit Shop",
+  heartlike:       "Like MONIX OS",
   browser:         "Web Browser",
   wallpaperpicker: "Wallpaper Picker",
   sentinel:        "Sentinel SOC",
@@ -364,6 +367,7 @@ export default function Desktop() {
       github:          { x: window.innerWidth / 2 - 340, y: window.innerHeight / 2 - 280 },
       portfolio:       { x: window.innerWidth / 2 - 450, y: window.innerHeight / 2 - 290 },
       fruitshop:       { x: window.innerWidth / 2 - 520, y: window.innerHeight / 2 - 330 },
+      heartlike:       { x: window.innerWidth / 2 - 190, y: window.innerHeight / 2 - 230 },
       browser:         { x: Math.round(window.innerWidth * 0.09), y: Math.round(window.innerHeight * 0.09) },
       wallpaperpicker: { x: window.innerWidth / 2 - 280, y: window.innerHeight / 2 - 230 },
       sentinel:        { x: window.innerWidth / 2 - 460, y: window.innerHeight / 2 - 300 },
@@ -596,6 +600,21 @@ export default function Desktop() {
               initialX={getInitialPosition("fruitshop").x}
               initialY={getInitialPosition("fruitshop").y}
               zIndex={getWin("fruitshop")!.zIndex}
+            />
+          </div>
+        )}
+
+        {getWin("heartlike") && (
+          <div key="win-heartlike" style={{ display: getWin("heartlike")!.minimized ? "none" : "contents" }}>
+            <HeartLikeApp
+              key="heartlike"
+              onClose={() => handleCloseWindow("heartlike")}
+              onMinimize={() => handleMinimizeWindow("heartlike")}
+              isActive={activeWindow === "heartlike"}
+              onFocus={() => bringToFront("heartlike")}
+              initialX={getInitialPosition("heartlike").x}
+              initialY={getInitialPosition("heartlike").y}
+              zIndex={getWin("heartlike")!.zIndex}
             />
           </div>
         )}

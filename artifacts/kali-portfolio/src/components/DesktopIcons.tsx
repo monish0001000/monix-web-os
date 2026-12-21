@@ -526,6 +526,30 @@ function FruitShopDesktopIcon() {
   );
 }
 
+function HeartLikeDesktopIcon() {
+  return (
+    <svg viewBox="0 0 36 36" className="w-9 h-9" style={{ filter: "drop-shadow(0 0 8px rgba(244,63,94,0.45))" }}>
+      <defs>
+        <linearGradient id="heartDesktopBg" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#1b0912" />
+          <stop offset="100%" stopColor="#2a0a18" />
+        </linearGradient>
+        <linearGradient id="heartDesktopFill" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#ff4d79" />
+          <stop offset="100%" stopColor="#e11d48" />
+        </linearGradient>
+      </defs>
+      <rect width="36" height="36" rx="6" fill="url(#heartDesktopBg)" stroke="#be123c" strokeWidth="0.8" />
+      <path
+        d="M18 26.8s-8.2-5.1-8.2-11.1c0-2.8 2.2-5 5-5 1.7 0 2.7.9 3.2 1.8.5-.9 1.5-1.8 3.2-1.8 2.8 0 5 2.2 5 5 0 6-8.2 11.1-8.2 11.1z"
+        fill="url(#heartDesktopFill)"
+        stroke="#fda4af"
+        strokeWidth="0.7"
+      />
+    </svg>
+  );
+}
+
 const DESKTOP_ICONS = [
   { id: "home",          label: "Home",           icon: <HomeIcon />,           window: "files"         },
   { id: "trash",         label: "Trash",          icon: <TrashIcon />,          window: "trash"         },
@@ -545,6 +569,7 @@ const DESKTOP_ICONS = [
   { id: "dossier",       label: "Dossier",        icon: <DossierIcon />,        window: "dossier"       },
   { id: "redteam",       label: "Red Team",       icon: <RedTeamDesktopIcon />, window: "redteam"       },
   { id: "fruitshop",     label: "Fruit Shop",     icon: <FruitShopDesktopIcon />, window: "fruitshop"   },
+  { id: "heartlike",     label: "Like OS",        icon: <HeartLikeDesktopIcon />, window: "heartlike"   },
 ];
 
 function IconItem({
