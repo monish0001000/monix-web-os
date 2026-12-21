@@ -88,7 +88,6 @@ type TrayPopover = "battery" | "network" | "sound" | "notifications" | "power" |
 export default function TopPanel({ openWindows: _openWindows = [], onOpenWindow, onTaskbarClick, activeWindowId }: TopPanelProps) {
   const [time, setTime] = useState(new Date());
   const [isOnline, setIsOnline] = useState(navigator.onLine);
-  const [activeWorkspace, setActiveWorkspace] = useState(1);
   const [screenWidth, setScreenWidth] = useState(
     typeof window !== "undefined" ? window.innerWidth : 1280
   );
@@ -112,10 +111,14 @@ export default function TopPanel({ openWindows: _openWindows = [], onOpenWindow,
   const calRef = useRef<HTMLDivElement>(null);
   const trayRef = useRef<HTMLDivElement>(null);
 
+  const activeWorkspace = useOSStore((s) => s.activeWorkspace);
+  const setActiveWorkspace = useOSStore((s) => s.setActiveWorkspace);
+  const setCommandBarOpen = useOSStore((s) => s.setCommandBarOpen);
   const setLocked = useOSStore((s) => s.setLocked);
   const osVolume = useOSStore((s) => s.osVolume);
   const setOsVolume = useOSStore((s) => s.setOsVolume);
-  const activeProcesses = useOSStore((s) => s.activeProcesses);
+  const allProcesses = useOSStore((s) => s.activeProcesses);
+  const activeProcesses = allProcesses.filter((p) => (p.workspace ?? 1) === activeWorkspace);
   const auraMuted      = useOSStore((s) => s.auraMuted);
   const toggleAuraMute = useOSStore((s) => s.toggleAuraMute);
   const manualWakeAura = useOSStore((s) => s.manualWakeAura);
@@ -474,6 +477,31 @@ export default function TopPanel({ openWindows: _openWindows = [], onOpenWindow,
                   0{n}
                 </button>
               ))}
+              <button
+                onClick={() => {
+                  playClickSound();
+                  setCommandBarOpen(true);
+                }}
+                title="AURA Kernel Command Bar (Ctrl+K)"
+                style={{
+                  height: 22,
+                  padding: "0 7px",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 4,
+                  fontSize: 9.5,
+                  fontFamily: "monospace",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  borderRadius: 4,
+                  border: "1px solid rgba(0, 240, 255, 0.25)",
+                  background: "rgba(0, 240, 255, 0.08)",
+                  color: "#00f0ff",
+                  marginLeft: 2,
+                }}
+              >
+                ⌘K
+              </button>
             </div>
           )}
 

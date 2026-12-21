@@ -348,6 +348,24 @@ function extractTanglishApp(lower: string): string | null {
 // ─── Local fast-path command parsing (runs before hitting the LLM) ───────────
 // Fix #5: Expanded with Tamil & Tanglish regex matchers — zero LLM cost.
 function fastParseCommand(lower: string): GeminiCommand | null {
+  // ── OS-wide Kernel shortcuts (Workspaces, Command Bar, Forge, Chess Voice) ─
+  const wsMatch = lower.match(/(?:switch|go|move)?\s*(?:to\s*)?(?:workspace|sector|desktop)\s*0?([1-4])/);
+  if (wsMatch) {
+    const ws = Number(wsMatch[1]);
+    window.dispatchEvent(new CustomEvent('monix-switch-workspace', { detail: { workspace: ws } }));
+    return { action: 'answer', target: '', query: '', reply: `Switched to workspace 0${ws}.` };
+  }
+  if (/open\s+command\s*bar|command\s*palette/i.test(lower)) {
+    window.dispatchEvent(new CustomEvent('monix-open-command-bar'));
+    return { action: 'answer', target: '', query: '', reply: 'Command bar opened.' };
+  }
+  const chessMoveMatch = lower.match(/(?:play|chess)\s+move\s+(.+)|^((?:knight|bishop|rook|queen|king)\s+to\s+[a-h][1-8])$/i);
+  if (chessMoveMatch) {
+    const mv = (chessMoveMatch[1] || chessMoveMatch[2] || '').trim();
+    window.dispatchEvent(new CustomEvent('monix-chess-voice-move', { detail: { move: mv } }));
+    return { action: 'answer', target: '', query: '', reply: `Playing ${mv}.` };
+  }
+
   // ── Voice switching ────────────────────────────────────────────────────────
   if (/(?:change|switch|set)\s+voice\s+(?:into|to|as)?\s*macha/i.test(lower) ||
       /macha\s+(?:voice|mode)/i.test(lower))

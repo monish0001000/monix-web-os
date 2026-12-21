@@ -570,6 +570,7 @@ const DESKTOP_ICONS = [
   { id: "redteam",       label: "Red Team",       icon: <RedTeamDesktopIcon />, window: "redteam"       },
   { id: "fruitshop",     label: "Fruit Shop",     icon: <FruitShopDesktopIcon />, window: "fruitshop"   },
   { id: "heartlike",     label: "Like OS",        icon: <HeartLikeDesktopIcon />, window: "heartlike"   },
+  { id: "auraforge",     label: "AURA Forge",     icon: <AuraIcon />,             window: "auraforge"   },
 ];
 
 function IconItem({

@@ -1,35 +1,51 @@
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback, lazy, Suspense } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import TopPanel from "./TopPanel";
 import DesktopIcons from "./DesktopIcons";
-import Terminal from "./Terminal";
-import FileExplorer from "./FileExplorer";
-import Trash from "./Trash";
-import GitHubApp from "./GitHubApp";
-import PortfolioApp from "./PortfolioApp";
-import FruitShopApp from "./FruitShopApp";
-import BrowserApp from "./BrowserApp";
-import WallpaperPicker from "./WallpaperPicker";
-import SentinelApp from "./SentinelApp";
-import AuraApp from "./AuraApp";
-import CyberChefApp from "./CyberChefApp";
-import CodeStudioApp from "./CodeStudioApp";
-import ThreatModelerApp from "./ThreatModelerApp";
-import ChessApp from "./ChessApp";
-import CykryptApp from "./CykryptApp";
-import TaskManagerApp from "./TaskManagerApp";
-import SettingsApp from "./SettingsApp";
-import ThreatMapApp from "./ThreatMapApp";
-import CodePadApp from "./CodePadApp";
-import SecureCommApp from "./SecureCommApp";
-import DossierApp from "./DossierApp";
-import RedTeamApp from "./RedTeamApp";
-import HeartLikeApp from "./HeartLikeApp";
 import RightClickMenu from "./RightClickMenu";
+import AuraCommandBar from "./AuraCommandBar";
 import { playClickSound, playCloseSound } from "@/utils/SoundEngine";
-import MediaViewerApp, { type MediaType } from "./MediaViewerApp";
+import type { MediaType } from "./MediaViewerApp";
 import { useOSStore } from "@/lib/store";
+import { useChessAuth } from "@/lib/chess/auth/useChessAuth";
+import { loadUnifiedOSMemory, scheduleSaveUnifiedOSMemory } from "@/lib/osMemoryService";
 import AuraBall from "@/components/ui/AuraBall";
+
+const Terminal        = lazy(() => import("./Terminal"));
+const FileExplorer    = lazy(() => import("./FileExplorer"));
+const Trash           = lazy(() => import("./Trash"));
+const GitHubApp       = lazy(() => import("./GitHubApp"));
+const PortfolioApp    = lazy(() => import("./PortfolioApp"));
+const FruitShopApp    = lazy(() => import("./FruitShopApp"));
+const BrowserApp      = lazy(() => import("./BrowserApp"));
+const WallpaperPicker = lazy(() => import("./WallpaperPicker"));
+const SentinelApp     = lazy(() => import("./SentinelApp"));
+const AuraApp         = lazy(() => import("./AuraApp"));
+const CyberChefApp    = lazy(() => import("./CyberChefApp"));
+const CodeStudioApp   = lazy(() => import("./CodeStudioApp"));
+const ThreatModelerApp = lazy(() => import("./ThreatModelerApp"));
+const ChessApp        = lazy(() => import("./ChessApp"));
+const CykryptApp      = lazy(() => import("./CykryptApp"));
+const TaskManagerApp  = lazy(() => import("./TaskManagerApp"));
+const SettingsApp     = lazy(() => import("./SettingsApp"));
+const ThreatMapApp    = lazy(() => import("./ThreatMapApp"));
+const CodePadApp      = lazy(() => import("./CodePadApp"));
+const SecureCommApp   = lazy(() => import("./SecureCommApp"));
+const DossierApp      = lazy(() => import("./DossierApp"));
+const RedTeamApp      = lazy(() => import("./RedTeamApp"));
+const HeartLikeApp    = lazy(() => import("./HeartLikeApp"));
+const AuraForgeApp    = lazy(() => import("./AuraForgeApp"));
+const MediaViewerApp  = lazy(() => import("./MediaViewerApp"));
+
+function AppWindowFallback() {
+  return (
+    <div className="fixed inset-0 pointer-events-none flex items-center justify-center z-50">
+      <div className="px-3.5 py-2 rounded-xl bg-[#0a101d]/90 border border-cyan-400/25 text-xs font-mono text-cyan-300 shadow-lg">
+        Loading module...
+      </div>
+    </div>
+  );
+}
 
 // ── Process info registry ─────────────────────────────────────────────────────
 const PROCESS_INFO: Record<string, { name: string; icon: string }> = {
@@ -41,6 +57,7 @@ const PROCESS_INFO: Record<string, { name: string; icon: string }> = {
   portfolio:       { name: "Operative Dossier", icon: "portfolio" },
   fruitshop:       { name: "MONIX Market",      icon: "fruitshop" },
   heartlike:       { name: "Like MONIX OS",     icon: "heartlike" },
+  auraforge:       { name: "AURA Forge",        icon: "auraforge" },
   browser:         { name: "NetRunner Browser", icon: "browser" },
   wallpaperpicker: { name: "Holo Wallpapers",   icon: "wallpaperpicker" },
   sentinel:        { name: "Sentinel SOC",      icon: "sentinel" },
@@ -66,6 +83,7 @@ export interface WindowEntry {
   id: string;
   minimized: boolean;
   zIndex: number;
+  workspace?: number;
   props?: Record<string, string>;
 }
 
@@ -78,6 +96,7 @@ const WINDOW_LABELS: Record<string, string> = {
   portfolio:       "Portfolio",
   fruitshop:       "MONIX Market — Fruit Shop",
   heartlike:       "Like MONIX OS",
+  auraforge:       "AURA Forge — Generative App Canvas",
   browser:         "Web Browser",
   wallpaperpicker: "Wallpaper Picker",
   sentinel:        "Sentinel SOC",
@@ -120,6 +139,16 @@ export default function Desktop() {
   const desktopRef = useRef<HTMLDivElement>(null);
   const isDraggingSelection = useRef(false);
 
+  const activeWorkspace = useOSStore((s) => s.activeWorkspace);
+  const setActiveWorkspace = useOSStore((s) => s.setActiveWorkspace);
+  const forgeApps = useOSStore((s) => s.forgeApps);
+  const setForgeApps = useOSStore((s) => s.setForgeApps);
+  const pinnedWorkflows = useOSStore((s) => s.pinnedWorkflows);
+  const setPinnedWorkflows = useOSStore((s) => s.setPinnedWorkflows);
+  const recentFiles = useOSStore((s) => s.recentFiles);
+  const { user } = useChessAuth();
+  const memoryHydratedRef = useRef(false);
+
   const currentWallpaper = useOSStore((s) => s.currentWallpaper);
   const cursorStyle = useOSStore((s) => s.cursorStyle);
   const cursorColor = useOSStore((s) => s.cursorColor);
@@ -137,6 +166,44 @@ export default function Desktop() {
   // Stable refs so callbacks never close over stale state
   const handleCloseWindowRef = useRef<(id: string) => void>(() => {});
   const handleOpenWindowRef  = useRef<(id: string) => void>(() => {});
+
+  // Hydrate Unified OS Memory (forge apps, pinned workflows, workspace state)
+  useEffect(() => {
+    let active = true;
+    void loadUnifiedOSMemory(user?.uid).then((mem) => {
+      if (!active) return;
+      memoryHydratedRef.current = true;
+      setForgeApps(mem.forgeApps);
+      setPinnedWorkflows(mem.pinnedWorkflows);
+      if (mem.activeWorkspace >= 1 && mem.activeWorkspace <= 4) {
+        setActiveWorkspace(mem.activeWorkspace);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [user?.uid, setForgeApps, setPinnedWorkflows, setActiveWorkspace]);
+
+  useEffect(() => {
+    if (!memoryHydratedRef.current) return;
+    const workspaceWindows: Record<string, string[]> = { "1": [], "2": [], "3": [], "4": [] };
+    for (const w of windows) {
+      const key = String(w.workspace ?? 1);
+      workspaceWindows[key] = [...(workspaceWindows[key] || []), w.id];
+    }
+    scheduleSaveUnifiedOSMemory(
+      {
+        activeWorkspace,
+        workspaceWindows,
+        recentFiles,
+        pinnedWorkflows,
+        aiContext: [],
+        forgeApps,
+        updatedAt: Date.now(),
+      },
+      user?.uid
+    );
+  }, [activeWorkspace, windows, forgeApps, pinnedWorkflows, recentFiles, user?.uid]);
 
   // Preload the static VFS once on desktop mount (synchronous — zero UI delay)
   useEffect(() => {
@@ -212,10 +279,21 @@ export default function Desktop() {
     };
     window.addEventListener("monix-open-app", handleOpenApp);
 
+    const handleSwitchWs = (e: Event) => {
+      const ws = (e as CustomEvent<{ workspace?: number }>).detail?.workspace;
+      if (ws) useOSStore.getState().setActiveWorkspace(ws);
+    };
+    window.addEventListener("monix-switch-workspace", handleSwitchWs);
+
+    const handleOpenCmdBar = () => useOSStore.getState().setCommandBarOpen(true);
+    window.addEventListener("monix-open-command-bar", handleOpenCmdBar);
+
     return () => {
       window.removeEventListener("aura-close-all", handleCloseAll);
       window.removeEventListener("aura-type-text", handleTypeText);
       window.removeEventListener("monix-open-app", handleOpenApp);
+      window.removeEventListener("monix-switch-workspace", handleSwitchWs);
+      window.removeEventListener("monix-open-command-bar", handleOpenCmdBar);
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -239,17 +317,21 @@ export default function Desktop() {
       return [...prev, { id, minimized: false, zIndex: z }];
     });
     // Register or un-minimize in process store
-    const info = PROCESS_INFO[id] ?? { name: id, icon: "⬜" };
+    const info = PROCESS_INFO[id] ?? { name: id.startsWith("forge:") ? "Forged Mini-App" : id, icon: id.startsWith("forge:") ? "auraforge" : "⬜" };
+    const ws = useOSStore.getState().activeWorkspace;
     if (isNew) {
+      setWindows((prev) => prev.map((w) => (w.id === id ? { ...w, workspace: ws } : w)));
       registerProcess({
         id,
         name: info.name,
         icon: info.icon,
         pid: genPID(),
+        workspace: ws,
         isMinimized: false,
         launchedAt: Date.now(),
       });
     } else {
+      setWindows((prev) => prev.map((w) => (w.id === id ? { ...w, workspace: w.workspace ?? ws } : w)));
       updateProcessMinimized(id, false);
     }
     setActiveWindow(id);
@@ -397,6 +479,7 @@ export default function Desktop() {
   }));
 
   const getWin = (id: string) => windows.find((w) => w.id === id);
+  const isWinVisible = (w?: WindowEntry) => Boolean(w && !w.minimized && (w.workspace ?? 1) === activeWorkspace);
 
   // Compute selection rect
   const selLeft   = Math.min(selectionBox.startX, selectionBox.endX);
@@ -496,6 +579,7 @@ export default function Desktop() {
 
       {/* App windows — separate layer above icons, never interferes with icon flex layout */}
       <div style={{ position: "absolute", inset: 0, zIndex: 10, pointerEvents: "none" }}>
+      <Suspense fallback={<AppWindowFallback />}>
       <AnimatePresence>
         {getWin("redteam") && (
           <div key="win-redteam" style={{ display: getWin("redteam")!.minimized ? "none" : "contents" }}>
@@ -845,8 +929,39 @@ export default function Desktop() {
           </div>
         )}
 
+        {getWin("auraforge") && (
+          <div key="win-auraforge" style={{ display: isWinVisible(getWin("auraforge")) ? "contents" : "none" }}>
+            <AuraForgeApp
+              key="auraforge"
+              onClose={() => handleCloseWindow("auraforge")}
+              onMinimize={() => handleMinimizeWindow("auraforge")}
+              isActive={activeWindow === "auraforge"}
+              onFocus={() => bringToFront("auraforge")}
+              initialX={getInitialPosition("aura").x}
+              initialY={getInitialPosition("aura").y}
+              zIndex={getWin("auraforge")!.zIndex}
+            />
+          </div>
+        )}
+
+        {windows.filter(w => w.id.startsWith("forge:")).map((win) => (
+          <div key={win.id} style={{ display: isWinVisible(win) ? "contents" : "none" }}>
+            <AuraForgeApp
+              key={win.id}
+              onClose={() => handleCloseWindow(win.id)}
+              onMinimize={() => handleMinimizeWindow(win.id)}
+              isActive={activeWindow === win.id}
+              onFocus={() => bringToFront(win.id)}
+              initialX={getInitialPosition("aura").x}
+              initialY={getInitialPosition("aura").y}
+              zIndex={win.zIndex}
+              forgeAppId={win.id.replace(/^forge:/, "")}
+            />
+          </div>
+        ))}
+
         {windows.filter(w => w.id.startsWith("mediaviewer-")).map((win) => (
-          <div key={win.id} style={{ display: win.minimized ? "none" : "contents" }}>
+          <div key={win.id} style={{ display: isWinVisible(win) ? "contents" : "none" }}>
             <MediaViewerApp
               key={win.id}
               onClose={() => handleCloseWindow(win.id)}
@@ -863,7 +978,9 @@ export default function Desktop() {
           </div>
         ))}
       </AnimatePresence>
+      </Suspense>
       </div>{/* end windows layer */}
+      <AuraCommandBar />
 
       <AnimatePresence>
         {contextMenu && (

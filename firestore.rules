@@ -336,6 +336,11 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // ── Unified OS Memory & Context Graph (Per-User Workspace State) ────────
+    match /os_memory/{uid} {
+      allow read, write: if isOwner(uid);
+    }
+
     // ── OS Global Like Counter ──────────────────────────────────────────────
     match /os_stats/{docId} {
       allow read: if isSignedIn();

@@ -1728,6 +1728,32 @@ export default function MonixChess({
     checkGameOver();
   }, [gameState.mode, activeMatch, isSubmittingMove, chess, syncBoard, multiplayerService, activeIdentity.id, checkGameOver]);
 
+  useEffect(() => {
+    const onVoiceMove = (e: Event) => {
+      const raw = (e as CustomEvent<{ move?: string }>).detail?.move;
+      if (!raw || gameState.phase !== "playing" || !isPlayerTurn()) return;
+      const cleaned = raw
+        .toLowerCase()
+        .replace(/\bto\b/g, "")
+        .replace(/\bknight\b/g, "N")
+        .replace(/\bbishop\b/g, "B")
+        .replace(/\brook\b/g, "R")
+        .replace(/\bqueen\b/g, "Q")
+        .replace(/\bking\b/g, "K")
+        .replace(/\bpawn\b/g, "")
+        .replace(/\s+/g, "");
+      const legal = chess.moves({ verbose: true });
+      const match =
+        legal.find((m) => m.san.toLowerCase() === cleaned.toLowerCase()) ||
+        legal.find((m) => `${m.from}${m.to}`.toLowerCase() === cleaned.toLowerCase());
+      if (match) {
+        void executePlayerMove(match.from, match.to, match.promotion);
+      }
+    };
+    window.addEventListener("monix-chess-voice-move", onVoiceMove);
+    return () => window.removeEventListener("monix-chess-voice-move", onVoiceMove);
+  }, [chess, executePlayerMove, gameState.phase, isPlayerTurn]);
+
   // ── Move & Pre-Move handling (Pointer Drag + Tap) ──────────────────────────
   const handleSquareClick = useCallback((sq: Square) => {
     if (gameState.phase !== "playing" || isAiThinking) return;

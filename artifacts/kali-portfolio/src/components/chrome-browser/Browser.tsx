@@ -365,6 +365,15 @@ export function Browser() {
   const canGoBack = (activeTab?.historyIndex ?? 0) > 0;
   const canGoForward = (activeTab?.historyIndex ?? 0) < (activeTab?.history?.length ?? 1) - 1;
 
+  useEffect(() => {
+    const onNav = (e: Event) => {
+      const url = (e as CustomEvent<{ url?: string }>).detail?.url;
+      if (url) handleNavigate(url);
+    };
+    window.addEventListener("monix-browser-navigate", onNav);
+    return () => window.removeEventListener("monix-browser-navigate", onNav);
+  }, [handleNavigate]);
+
   const handleBack = useCallback(() => {
     if (!canGoBack) return;
     setTabs((prev) =>

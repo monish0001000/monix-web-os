@@ -1,0 +1,16 @@
+{
+  "name": "MONIX WebOS",
+  "short_name": "MONIX OS",
+  "description": "Agentic AI WebOS with Multiplayer Chess, Security Lab & AURA Forge",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#00f0ff",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

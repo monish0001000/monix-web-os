@@ -48,6 +48,11 @@ export const CYBER_APP_THEMES: Record<string, { color: string; bg: string; label
     bg: "rgba(244, 63, 94, 0.16)",
     label: "Like MONIX OS",
   },
+  auraforge: {
+    color: "#a855f7",
+    bg: "rgba(168, 85, 247, 0.16)",
+    label: "AURA Forge",
+  },
   github: {
     color: "#e2e8f0",
     bg: "rgba(226, 232, 240, 0.12)",
@@ -398,6 +403,25 @@ export default function CyberAppIcon({
             d="M12 20.5s-7-4.35-7-9.5a4.5 4.5 0 0 1 7-3.74A4.5 4.5 0 0 1 19 11c0 5.15-7 9.5-7 9.5z"
             fill="#f43f5e"
             stroke="#fda4af"
+            strokeWidth="1.2"
+          />
+        </svg>
+      );
+
+    case "auraforge":
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          width={size}
+          height={size}
+          fill="none"
+          className={className}
+          style={glowStyle}
+        >
+          <path
+            d="M12 3l2.2 5.3L19.5 10l-5.3 1.7L12 17l-2.2-5.3L4.5 10l5.3-1.7L12 3z"
+            fill="#a855f7"
+            stroke="#e9d5ff"
             strokeWidth="1.2"
           />
         </svg>
